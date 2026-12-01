@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
+import matchertext
 import remote_sidecar
 
 csv.field_size_limit(1 << 24)
@@ -28,6 +29,7 @@ RAW = ROOT / "data" / "raw"
 DB = ROOT / "data" / "cve.db"
 
 DDL = """
+DROP VIEW IF EXISTS poc_evidence;
 DROP TABLE IF EXISTS cve;
 DROP TABLE IF EXISTS cwe_assignment;
 DROP TABLE IF EXISTS cvss;
@@ -57,6 +59,8 @@ CREATE TABLE cwe_hierarchy(child_id INTEGER, parent_id INTEGER, UNIQUE(child_id,
 -- link-only sources (github).
 CREATE TABLE poc(cve_id TEXT, source TEXT, ref TEXT, local_path TEXT, kind TEXT,
                  UNIQUE(cve_id, source, ref));
+-- What counts as PoC evidence: advisory links are not exploits.
+CREATE VIEW poc_evidence AS SELECT * FROM poc WHERE kind IS NOT 'reference';
 -- Per-source advisory metadata (severity / fix status) for breadth.
 CREATE TABLE advisory(cve_id TEXT, source TEXT, severity TEXT, status TEXT, ref TEXT,
                       UNIQUE(cve_id, source, ref));
@@ -116,7 +120,6 @@ PAYLOAD_MIN, PAYLOAD_MAX = 3, 200
 # mistaken for attack payloads by later stages.
 POC_COLLECTIONS = {
     "awesome-poc": "awesome-poc",
-    "wy876-poc": "wy876-poc",
     "penetration-testing-poc": "penetration-testing-poc",
     "some-poc-or-exp": "some-poc-or-exp",
     "peiqi-wiki": "peiqi-wiki",
@@ -124,13 +127,29 @@ POC_COLLECTIONS = {
     "xray": "xray",
 }
 POC_INDEXES = {
-    "0xmarcio-cve": "0xmarcio-cve",
     "zulloper-cve-poc": "zulloper-cve-poc",
 }
+# Per-CVE markdown with a "### POC" section split into "Github" and "Reference".
+POC_SECTIONED = {
+    "trickest": "trickest-cve",
+    "0xmarcio-cve": "0xmarcio-cve",
+}
+# A "Reference" link of a sectioned index is a researcher's write-up, and so PoC
+# evidence, when it names a GitHub repository whose owner or name says it holds
+# exploits or reports, or a document file in any repository. The other GitHub
+# references are the vendor's commits, issues, and advisories, whose repository
+# holds the product, not an exploit.
+GITHUB_LINK = re.compile(r"https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+)(/[^#?]*)?", re.I)
+WRITEUP_HINT = ("cve", "poc", "exploit", "vuln", "advisor", "0day", "xss", "sqli",
+                "inject", "rce", "cnvd", "pentest", "bug", "exp")
+NOT_WRITEUP_HINT = ("expres", "export", "expect", "expo")
+WRITEUP_DOC = {".md", ".txt", ".pdf", ".markdown", ".rst", ""}
 POC_TEXT_EXT = {".c", ".cpp", ".go", ".html", ".java", ".js", ".json", ".md",
                 ".php", ".pl", ".py", ".rb", ".rst", ".sh", ".txt", ".xml",
                 ".yaml", ".yml"}
 POC_MAX_FILE = 1 << 20
+# A file or index line that names more CVEs than this is a catalogue.
+POC_CATALOGUE_IDS = 10
 
 CVSS_KEYS = ("cvssV4_0", "cvssV3_1", "cvssV3_0", "cvssV2_0")
 
@@ -309,8 +328,11 @@ def load_nuclei(con):
         rel = str(f.relative_to(RAW))
         poc_rows.append((cid, "nuclei", str(f.relative_to(base)), rel, "template"))
         text = f.read_text(encoding="utf-8", errors="replace")
-        for n in CWE_RE.findall(text):
-            cwe_rows.add((cid, int(n), "nuclei"))
+        # Only the classification field: CWE ids elsewhere in a template are
+        # references or matcher text, not the template's weakness.
+        for line in re.findall(r"^\s*cwe-id:(.*)$", text, re.M):
+            for n in CWE_RE.findall(line):
+                cwe_rows.add((cid, int(n), "nuclei"))
         cm = re.search(r"cvss-metrics:\s*(\S+)", text)
         cs = re.search(r"cvss-score:\s*([\d.]+)", text)
         if cm or cs:
@@ -437,7 +459,9 @@ def load_debian(con):
     con.commit()
 
 
-EDB_ID_RE = re.compile(r"(?:exploits?|/)(\d{3,6})")
+# The forms of an Exploit-DB link that name an exploit; /docs, /papers, /ghdb, and /shellcodes number other
+# entries.
+EDB_ID_RE = re.compile(r"exploit-db\.com/(?:(?:exploits|download|raw)/|exploit\.php\?id=)(\d+)\b")
 
 
 def link_exploitdb_ids(con):
@@ -466,32 +490,52 @@ def link_exploitdb_ids(con):
     _poc(con, rows)
 
 
+def writeup(url):
+    """Is this Reference link a researcher's write-up (see WRITEUP_HINT)?"""
+    m = GITHUB_LINK.match(url)
+    if not m:
+        return False
+    tokens = re.split(r"[^a-z0-9]+", f"{m.group(1)} {m.group(2)}".lower())
+    if any(t.startswith(WRITEUP_HINT) and not t.startswith(NOT_WRITEUP_HINT) for t in tokens):
+        return True
+    parts = (m.group(3) or "").strip("/").split("/")
+    if len(parts) < 3 or parts[0] not in ("blob", "raw"):
+        return False
+    name = parts[-1].lower()
+    return (name[name.rfind("."):] if "." in name else "") in WRITEUP_DOC
+
+
 def load_trickest(con):
-    """trickest/cve: per-CVE markdown whose POC section lists exploit links.
+    """trickest/cve and 0xMarcio/cve: per-CVE markdown whose POC section lists exploit links.
 
     The section has two subsections and they are not equivalent: "Github" holds
     candidate PoC repositories, "Reference" holds advisory and write-up URLs that
     are usually not exploits. Tag them apart so a PoC count can exclude the
-    latter rather than inflating on advisory links.
+    advisories rather than inflating on them; a Reference link that writeup()
+    accepts is a write-up. Only the POC section is read, so the file header's
+    link to the CVE's own record is not a PoC.
     """
-    base = RAW / "trickest-cve"
-    if not base.exists():
-        print("trickest: not fetched, skipping")
-        return
-    rows = []
-    for f in base.rglob("CVE-*.md"):
-        cid = f.stem
-        _, sep, tail = f.read_text(encoding="utf-8", errors="replace").partition("### POC")
-        if not sep:
+    for source, dirname in POC_SECTIONED.items():
+        base = RAW / dirname
+        if not base.exists():
+            print(f"{source}: not fetched, skipping")
             continue
-        kind = None
-        for line in tail.splitlines():
-            line = line.strip()
-            if line.startswith("####"):
-                kind = line.lstrip("# ").strip().lower()
-            elif line.startswith("- http") and kind:
-                rows.append((cid, "trickest", line[2:].strip(), None, kind))
-    _poc(con, rows)
+        rows = []
+        for f in base.rglob("CVE-*.md"):
+            cid = f.stem
+            _, sep, tail = f.read_text(encoding="utf-8", errors="replace").partition("### POC")
+            if not sep:
+                continue
+            kind = None
+            for line in tail.splitlines():
+                line = line.strip()
+                if line.startswith("####"):
+                    kind = line.lstrip("# ").strip().lower()
+                elif line.startswith("- http") and kind:
+                    url = line[2:].strip()
+                    rows.append((cid, source, url, None,
+                                 "writeup" if kind == "reference" and writeup(url) else kind))
+        _poc(con, rows)
 
 
 def load_vulhub(con):
@@ -548,7 +592,7 @@ def load_poc_collections(con):
                 continue
             ids = path_ids or _cve_ids(text)
             # A file that names many CVEs is a catalogue, not one CVE's PoC.
-            if not ids or (not path_ids and len(ids) > 10):
+            if not ids or (not path_ids and len(ids) > POC_CATALOGUE_IDS):
                 continue
             kind = "writeup" if f.suffix.lower() in {".md", ".rst", ".txt"} else "exploit"
             local = str(f.relative_to(RAW))
@@ -572,7 +616,7 @@ def load_poc_indexes(con):
                 continue
             for line in text.splitlines():
                 ids = _cve_ids(line)
-                if not ids:
+                if not ids or len(ids) > POC_CATALOGUE_IDS:
                     continue
                 for url in URL_RE.findall(line):
                     rows.extend((cid, source, url.rstrip(".,;"), None, "repo") for cid in ids)
@@ -619,7 +663,8 @@ def load_payloads(con):
             for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
                 s = line.strip()
                 if PAYLOAD_MIN <= len(s) <= PAYLOAD_MAX and not s.startswith("#"):
-                    rows.add((corpus, path, syn, s))
+                    # Every later measurement reads this value (premise A3).
+                    rows.add((corpus, path, syn, matchertext.canon(s)))
     con.executemany("INSERT OR IGNORE INTO payload VALUES(?,?,?,?)", sorted(rows))
     con.commit()
 

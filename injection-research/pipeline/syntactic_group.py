@@ -17,7 +17,10 @@ import sqlite3
 from collections import defaultdict
 from pathlib import Path
 
-from report import extract_payload
+import matchertext
+from export import write
+from fetch_github import repo_of
+from report import EXTENDED, TRUNCATED, accept, extract_payload
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "cve.db"
@@ -49,8 +52,10 @@ _TOKEN = re.compile(r"""
     <\s*/\s* | < | > | -- | \#
   | [()\[\]{}] | ['"`]
   | [;&|=*/+~^%!?,.:@$\\-]
-  | \d+ | [A-Za-z_][\w-]* | \s+
+  | \d+ | [A-Za-z_]\w*(?:-\w+)* | \s+
 """, re.X)
+# A hyphen joins word characters only, so the "--" of `name--` stays a comment.
+_WORD = re.compile(r"[A-Za-z_]\w*(?:-\w+)*")
 
 
 def skeleton(payload):
@@ -61,13 +66,13 @@ def skeleton(payload):
             continue
         if t.startswith("<"):  # '<' or '</'
             mapped = "</" if "/" in t else "<"
-        elif prev in ("<", "</") and re.fullmatch(r"[A-Za-z_][\w-]*", t):
+        elif prev in ("<", "</") and _WORD.fullmatch(t):
             mapped = "TAG"
         elif t in "'\"`":
             mapped = "<q>"
         elif t.isdigit():
             mapped = "<n>"
-        elif re.fullmatch(r"[A-Za-z_][\w-]*", t):
+        elif _WORD.fullmatch(t):
             mapped = t.upper() if t.lower() in KEYWORDS else "<id>"
         else:
             mapped = t
@@ -83,10 +88,25 @@ def skeleton(payload):
     return " ".join(out)
 
 
+def group_skeleton(syntax, payload):
+    """The skeleton, led by matchertext.SINK when an HTML/DOM payload runs in an
+    execution context, so that one group never mixes the two."""
+    sk = skeleton(payload)
+    if syntax in matchertext.PAYLOAD_DEPENDENT and matchertext.html_sink(payload):
+        return f"{matchertext.SINK} {sk}"
+    return sk
+
+
 def representative_payload(con):
+    """Yield (cve_id, syntax, payload, source, origin) for each CVE with a payload.
+
+    The sources are tried in order, and source names the one that gave the
+    payload: a local PoC file, a linked GitHub repository, advisory text, the
+    CVE description, or an advisory page. origin locates it in that source.
+    """
     syn_of = dict(con.execute("SELECT cve_id, syntax_type FROM classification"))
     paths = defaultdict(list)
-    # See subclass.py: ordered so payload selection is stable across ingestions.
+    # Ordered so payload selection is stable across ingestions.
     for cid, lp in con.execute("""SELECT cve_id, local_path FROM poc
                                   WHERE local_path IS NOT NULL
                                   ORDER BY cve_id, source, ref"""):
@@ -94,67 +114,92 @@ def representative_payload(con):
             paths[cid].append(lp)
     # Payloads recovered from linked GitHub repos, which have no local file.
     # Local files win: they are pinned in the corpus snapshot, whereas a remote
-    # payload depends on a repo that may since have vanished.
+    # payload depends on a repo that may since have vanished. A repository
+    # counts only if the CVE links it as PoC evidence: the other links name the
+    # vendor's repository, whose documentation and code are not attacks.
     def _table(name):
         return con.execute("""SELECT COUNT(*) FROM sqlite_master
                               WHERE type='table' AND name=?""", (name,)).fetchone()[0]
-    remote = dict(con.execute(
-        "SELECT cve_id, payload FROM remote_payload WHERE payload IS NOT NULL")
-        if _table("remote_payload") else ())
+    linked = defaultdict(set)
+    for cid, ref in con.execute(
+            "SELECT cve_id, ref FROM poc_evidence WHERE ref LIKE '%github.com/%'"):
+        if repo := repo_of(ref):
+            linked[cid].add(f"{repo[0]}/{repo[1]}".lower())
+    remote = {cid: (payload, f"{repo}@{sha}:{file}") for cid, repo, sha, file, payload in con.execute(
+        "SELECT cve_id, repo, sha, file, payload FROM remote_payload WHERE payload IS NOT NULL")
+        if repo.lower() in linked[cid] and accept(payload)} if _table("remote_payload") else {}
     evidence = defaultdict(list)
     if _table("evidence_text"):
-        for cid, text in con.execute(
-                "SELECT cve_id, text FROM evidence_text ORDER BY cve_id, source, ref"):
-            evidence[cid].append(text)
+        for cid, ref, text in con.execute(
+                "SELECT cve_id, ref, text FROM evidence_text ORDER BY cve_id, source, ref"):
+            evidence[cid].append((ref, text))
     descriptions = dict(con.execute(
         "SELECT cve_id, description FROM cve WHERE description IS NOT NULL"))
     # Advisory pages are the last resort: unlike a pinned commit they can be
     # edited in place, so they are only consulted when nothing else has one.
-    web = dict(con.execute(
-        "SELECT cve_id, payload FROM web_payload WHERE payload IS NOT NULL")
-        if _table("web_payload") else ())
+    web = {cid: (payload, url) for cid, url, payload in con.execute(
+        "SELECT cve_id, url, payload FROM web_payload WHERE payload IS NOT NULL")
+        } if _table("web_payload") else {}
     for cid, syn in syn_of.items():
-        found = None
         for lp in paths.get(cid, ()):
             try:
                 found = extract_payload((RAW / lp).read_text(encoding="utf-8", errors="replace"), syn)
             except OSError:
                 found = None
             if found:
+                yield cid, syn, found, "poc_file", lp
                 break
-        if not found:
-            found = remote.get(cid)
-        if not found:
-            for text in evidence.get(cid, ()):
+        else:
+            if cid in remote:
+                yield cid, syn, *remote[cid][:1], "repo", remote[cid][1]
+                continue
+            for ref, text in evidence.get(cid, ()):
                 if found := extract_payload(text, syn):
+                    yield cid, syn, found, "advisory", ref
                     break
-        if not found and (description := descriptions.get(cid)):
-            found = extract_payload(description, syn)
-        if found or (found := web.get(cid)):
-            yield cid, syn, found
+            else:
+                if (description := descriptions.get(cid)) and (
+                        found := extract_payload(description, syn)):
+                    yield cid, syn, found, "description", cid
+                elif cid in web:
+                    yield cid, syn, *web[cid][:1], "web", web[cid][1]
 
 
 def run(args):
     con = sqlite3.connect(DB)
-    rows = []
-    for cid, syn, payload in representative_payload(con):
+    rows, canonicalized = [], 0
+    for cid, syn, payload, source, origin in representative_payload(con):
+        # Every later measurement reads this value (premise A3).
+        canonical = matchertext.canon(payload)
+        canonicalized += canonical != payload
+        payload = canonical
         sk = skeleton(payload)
         if not sk or sk.strip("<idnqTAG /|;&=*+.:,-") == "":
             continue
+        sk = group_skeleton(syn, payload)
         gid = hashlib.md5(f"{syn}\x00{sk}".encode()).hexdigest()[:12]
-        rows.append((cid, syn, gid, sk, payload))
+        rows.append((cid, syn, gid, sk, payload, source, origin))
 
     con.executescript("""
         DROP TABLE IF EXISTS syntactic_group;
         CREATE TABLE syntactic_group(cve_id TEXT PRIMARY KEY, syntax_type TEXT,
-                                     group_id TEXT, skeleton TEXT, example TEXT);
+                                     group_id TEXT, skeleton TEXT, example TEXT,
+                                     source TEXT, origin TEXT);
     """)
-    con.executemany("INSERT OR REPLACE INTO syntactic_group VALUES(?,?,?,?,?)", rows)
+    con.executemany("INSERT OR REPLACE INTO syntactic_group VALUES(?,?,?,?,?,?,?)", rows)
     con.execute("CREATE INDEX idx_syngroup_gid ON syntactic_group(group_id)")
     con.commit()
 
     groups = con.execute("SELECT COUNT(DISTINCT group_id) FROM syntactic_group").fetchone()[0]
     print(f"syntactic groups: {len(rows)} CVEs -> {groups} distinct skeletons")
+    print(f"payloads changed by canonicalization: {canonicalized}")
+    print("fragments dropped as cut mid-expression: "
+          + (", ".join(f"{s} {n}" for s, n in TRUNCATED.most_common()) or "none"))
+    print("fragments completed with the closers that follow: "
+          + (", ".join(f"{s} {n}" for s, n in EXTENDED.most_common()) or "none"))
+    write("extraction_balance.csv", ["syntax_type", "dropped_cut", "completed"],
+          [(s, TRUNCATED[s], EXTENDED[s]) for s in sorted(TRUNCATED.keys() | EXTENDED.keys())])
+    write("canonicalization.csv", ["payloads", "changed"], [(len(rows), canonicalized)])
     for sk, n in con.execute("""SELECT skeleton, COUNT(*) c FROM syntactic_group
                                 GROUP BY skeleton ORDER BY c DESC LIMIT 8"""):
         print(f"  {n:>5}  {sk[:70]}")

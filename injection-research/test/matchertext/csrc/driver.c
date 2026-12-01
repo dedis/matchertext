@@ -12,8 +12,7 @@
 **   V <hex>   print sqlite3MatchertextVerify(value, length)
 **   E <hex>   print sqlite3MatchertextEnd(value), a zero byte appended
 **   C <hex>   print sqlite3MatchertextEncode(value) as hex
-**   D <hex>   print sqlite3MatchertextDecodeInPlace(value) as hex, over the
-**             full escape alphabet, which is the value hole's
+**   D <hex>   print sqlite3MatchertextDecodeInPlace(value) as hex
 **
 ** Each command prints one decimal result.  A malformed command is a harness
 ** bug, not a test failure, so the driver exits non-zero and says so.
@@ -26,7 +25,7 @@
 int sqlite3MatchertextVerify(const unsigned char *z, i64 n);
 i64 sqlite3MatchertextEnd(const unsigned char *z);
 char *sqlite3MatchertextEncode(const char *z, i64 n, i64 *pnOut);
-i64 sqlite3MatchertextDecodeInPlace(char *z, i64 n, int bFull);
+i64 sqlite3MatchertextDecodeInPlace(char *z, i64 n);
 
 /* Long enough for the deepest nesting the tests generate, hex encoded. */
 #define MAX_LINE  (1<<20)
@@ -59,7 +58,7 @@ int main(void){
   while( fgets(zLine, sizeof(zLine), stdin) ){
     i64 n;
     char op = zLine[0];
-    if( (op!='V' && op!='E' && op!='C' && op!='D') || zLine[1]!=' ' ){
+    if( op==0 || strchr("VECDNM", op)==0 || zLine[1]!=' ' ){
       fprintf(stderr, "driver: malformed command\n");
       return 1;
     }
@@ -71,9 +70,10 @@ int main(void){
     if( op=='C' || op=='D' ){
       /* Encode or decode, and print the result as hex so that any byte
       ** survives the trip back. */
+      int bEncode = op=='C';
       i64 nOut = 0, m;
       char *zRes;
-      if( op=='C' ){
+      if( bEncode ){
         zRes = sqlite3MatchertextEncode((const char*)aVal, n, &nOut);
         if( zRes==0 ){
           fprintf(stderr, "driver: out of memory\n");
@@ -81,11 +81,11 @@ int main(void){
         }
       }else{
         zRes = (char*)aVal;
-        nOut = sqlite3MatchertextDecodeInPlace(zRes, n, 1);
+        nOut = sqlite3MatchertextDecodeInPlace(zRes, n);
       }
       for(m=0; m<nOut; m++) printf("%02x", (unsigned char)zRes[m]);
       printf("\n");
-      if( op=='C' ) free(zRes);
+      if( bEncode ) free(zRes);
     }else if( op=='V' ){
       printf("%d\n", sqlite3MatchertextVerify(aVal, n));
     }else{

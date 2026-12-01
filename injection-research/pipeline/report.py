@@ -15,6 +15,7 @@ import random
 import re
 import sqlite3
 import warnings
+from collections import Counter
 from pathlib import Path
 
 import matchertext
@@ -31,7 +32,10 @@ _SIGNS = {
             # \)? catches the paren-breakout form `admin') OR '1'='1`, which is
             # precisely the unmatched-closer case the containment split turns on.
             r"'\)?\s*(?:OR|AND)\s*'?\d+'?\s*=\s*'?\d+[^\n]*",
-            r"'\)?\s*(?:OR|AND)\b[^\n]*--", r"\bAND\s+\d+=\d+[^\n]*", r"';?\s*WAITFOR\s+DELAY[^\n]*",
+            r"'\)?\s*(?:OR|AND)\b[^\n]*--",
+            # The paren breakout against both sides, `') OR ('1'='1`.
+            r"'\)\s*(?:OR|AND)\s*\(\s*'?\w+'?\s*=\s*'?\w+'?[^\n]*",
+            r"\bAND\s+\d+=\d+[^\n]*", r"';?\s*WAITFOR\s+DELAY[^\n]*",
             r"\bextractvalue\s*\([^\n]*",
             # Stops at the closing paren: running to end of line dragged in the
             # enclosing query's closers, as in `SLEEP(5)))vltp)`, whose stray
@@ -63,7 +67,10 @@ _SIGNS = {
                   r"(?:[\"'`]?\s*(?:cat|ls|id|whoami|uname|curl|wget|nc|sh|bash|echo|ping|dir|type|net)\b"
                   r"|\$|`|base64_decode)[^\n)]{0,80}\)"],
     "crlf_header": [r"(?:%0[dD]%0[aA]|\\r\\n)[A-Za-z][\w-]{1,40}:[^\n]*"],
-    "ldap": [r"\*\)\([^\n]*", r"\)\(\w+=[^\n]*"],
+    # The breakout forms `*)(` and `)(attr=` carry an unmatched closer; a whole
+    # filter such as `(|(uid=*)(cn=*))` is balanced.
+    "ldap": [r"\*\)\([^\n]*", r"\)\(\w+=[^\n]*",
+             r"\(\s*[|&!]\s*\(\s*[\w.-]+\s*[~<>]?=[^\n]*"],
     "xpath_xquery": [r"'?\s*or\s*'?1'?\s*=\s*'?1[^\n]*", r"count\(/[^\n]*", r"//\*[^\n]*"],
     "template": [r"\{\{[^\n]*?\}\}", r"<%[^\n]*?%>", r"#\{[^\n]*?\}"],
     "expression_language": [r"\$\{[^\n]*?\}", r"#\{[^\n]*?\}", r"%\{[^\n]*?\}"],
@@ -137,22 +144,22 @@ URL_SIGNS = {s: [re.compile(p, re.I) for p in ps] for s, ps in _URL_SIGNS.items(
 _PCT = re.compile(r"%([0-9A-Fa-f]{2})")
 
 
-def urlform_decode(frag, rounds=2):
-    """Undo the transport encoding a recorded URL payload carries.
-
-    Two rounds because double-encoding (%2527 -> %27 -> ') is common in the
-    corpus; `+` is a query-string space, and an emptied SQL comment (/**/) is a
-    whitespace substitute used to evade naive filters.
-    """
-    for _ in range(rounds):
-        decoded = _PCT.sub(lambda m: chr(int(m.group(1), 16)), frag)
-        if decoded == frag:
-            break
-        frag = decoded
-    return re.sub(r"/\*\*?/", " ", frag).replace("+", " ")
+def urlform_decode(frag):
+    """Undo the transport encoding a recorded URL payload carries
+    (matchertext.percent_decode). In a URL `+` is a space even with no
+    percent-escape, and an emptied SQL comment (/**/) is a whitespace substitute
+    used to evade naive filters."""
+    return re.sub(r"/\*\*?/", " ", matchertext.percent_decode(frag.replace("+", " ")))
 
 
 _PAIR = {")": "(", "]": "[", "}": "{"}
+
+
+# The two extraction rules that read matcher balance, per syntax, reported by
+# syntactic_group.py: fragments dropped as cut by their signature, and
+# fragments completed with the closers that follow them.
+TRUNCATED = Counter()
+EXTENDED = Counter()
 
 
 def is_truncated(frag):
@@ -187,7 +194,42 @@ _SOURCEISH = re.compile(r"\b(?:snprintf|sprintf|system)\s*\(|%[a-z](?:\W|$)", re
 _URL_PARAM = re.compile(r"^[&;|]\w+=")
 
 
-def _accept(frag, truncation_check=True):
+def literal_end(text, start):
+    """If text[start] lies inside a string literal of exploit code on its
+    line, return the index of the literal's closing quote, else None.
+
+    A signature that runs to the end of the line otherwise takes the code after
+    the literal too, as in `"1 UNION SELECT user()"})`, whose `})` makes a
+    balanced payload look rejected. Only `"` and backtick literals count, and
+    only where code opens them, after `=`, `(`, `[`, `{`, `,`, `:` or `+`: a
+    quote after a value, as in `1"`, is the breakout of a raw payload."""
+    i = text.rfind("\n", 0, start) + 1
+    quote, prev = None, ""
+    while i < start:
+        c = text[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in "\"`" and prev in tuple("=([{,:+"):
+            quote = c
+        if not c.isspace():
+            prev = c
+        i += 1
+    if quote is None:
+        return None
+    j = start
+    while j < len(text) and text[j] != "\n":
+        if text[j] == "\\":
+            j += 1
+        elif text[j] == quote:
+            return j
+        j += 1
+    return None
+
+
+def accept(frag, truncation_check=True):
     return (3 <= len(frag) <= 200
             and not is_placeholder(frag)
             and not (truncation_check and is_truncated(frag))
@@ -199,7 +241,7 @@ def _accept(frag, truncation_check=True):
             and not _URL_PARAM.match(frag))
 
 
-def extend_balance(text, end, frag, limit=8):
+def extend_balance(text, end, frag, syn, limit=8):
     """Reclaim closers a regex could not count.
 
     A pattern cannot match nested parentheses, so `eval(base64_decode($x))` is
@@ -207,10 +249,13 @@ def extend_balance(text, end, frag, limit=8):
     characters immediately following the match are closing matchers, they belong
     to the payload: append them until it balances.
     """
+    extended = False
     while is_truncated(frag) and limit and end < len(text) and text[end] in ")]}":
         frag += text[end]
         end += 1
         limit -= 1
+        extended = True
+    EXTENDED[syn] += extended
     return frag
 
 
@@ -228,6 +273,7 @@ _LABELLED = [
 # Trusting a label still needs the value to look like an attack rather than a
 # bare path or a separator line: it must carry a delimiter, metacharacter or
 # escape, and it must not be only structure.
+_REQUEST = _LABELLED[2]
 _ATTACKISH = re.compile(r"""['"<>;|`]|\$\(|%[0-9A-Fa-f]{2}|&&|\|\||[(){}\[\]]""")
 _ONLY_PUNCT = re.compile(r"^[\W_]+$")
 
@@ -382,8 +428,17 @@ def extract_labelled(text, syn):
     for rx in _LABELLED:
         for m in rx.finditer(text):
             raw = " ".join(m.group(1).split())
+            if rx is _REQUEST:
+                # A request line carries the payload in transport encoding, in
+                # a parameter of a path: decode it, prefer a signature match,
+                # and otherwise judge the parameters rather than the path.
+                raw = urlform_decode(raw)
+                inner = extract_payload(raw, syn, labelled=False)
+                if inner:
+                    return inner
+                raw = raw.partition("?")[2]
             if syn == "shell_command":
-                raw = re.split(r"&(?:quot|gt|lt);", raw, 1, re.I)[0].rstrip()
+                raw = re.split(r"&(?:quot|gt|lt);", raw, maxsplit=1, flags=re.I)[0].rstrip()
             # The whole labelled value is preferred over a signature match inside
             # it: a signature would capture some suffix such as `SLEEP(5)))vltp)`,
             # whose stray closers make a balanced payload look like a rejection.
@@ -391,7 +446,7 @@ def extract_labelled(text, syn):
             # detects a regex stopping mid-expression, and a labelled line is a
             # delimited whole, so a trailing `{` in `'};alert(1);{'` is the real
             # payload rather than a cut.
-            if (_accept(raw, truncation_check=False) and _ATTACKISH.search(raw)
+            if (accept(raw, truncation_check=False) and _ATTACKISH.search(raw)
                     and not _ONLY_PUNCT.match(raw) and "=" in raw):
                 return raw
             inner = extract_payload(raw, syn, labelled=False)
@@ -422,7 +477,14 @@ def extract_payload(text, syn, labelled=True, constructed=True, prefer_construct
             if (syn == "shell_command"
                     and re.search(r"<(?:COMMAND|CMD)>", text[max(0, m.start() - 100):m.end()], re.I)):
                 continue
-            frag = " ".join(extend_balance(text, m.end(), m.group(0)).split())
+            end = m.end()
+            lit = literal_end(text, m.start())
+            if lit is not None and lit < end:
+                end = lit
+            frag = " ".join(extend_balance(text, end, text[m.start():end], syn).split())
+            # A fragment that runs to the end of its line or literal is the
+            # whole payload, so an unmatched opener in it is real.
+            whole = end == lit or end >= len(text) or text[end] == "\n"
             if syn == "shell_command" and _SOURCEISH.search(frag):
                 continue
             if syn == "html_dom":
@@ -435,17 +497,21 @@ def extract_payload(text, syn, labelled=True, constructed=True, prefer_construct
                     if close:
                         frag = frag[:close.end()]
             if syn == "shell_command":
-                frag = re.split(r"&(?:quot|gt|lt);", frag, 1, re.I)[0].rstrip()
-                frag = re.split(r"\s+HTTP/\d|,\s+then\b", frag, 1, re.I)[0].rstrip()
+                frag = re.split(r"&(?:quot|gt|lt);", frag, maxsplit=1, flags=re.I)[0].rstrip()
+                frag = re.split(r"\s+HTTP/\d|,\s+then\b", frag, maxsplit=1, flags=re.I)[0].rstrip()
                 if _PCT.search(frag):
                     frag = urlform_decode(frag)
-            if _accept(frag):
+            if accept(frag, truncation_check=not whole):
                 return frag
+            TRUNCATED[syn] += accept(frag, truncation_check=False)
     # Literal forms first, so an unencoded payload is never routed through the
     # decoder; only fall back to the URL forms when nothing else matched.
     for rx in URL_SIGNS.get(syn, ()):
         for m in rx.finditer(text):
             frag = " ".join(urlform_decode(m.group(0)).split())
+            # The URL tail stops at a quote, an angle bracket or the line end
+            # where the URL itself ends; a space may fall inside the payload.
+            whole = m.end() >= len(text) or text[m.end()] in "\n\"'<>"
             if syn == "html_dom":
                 close = re.search(r"&gt;", frag, re.I)
                 if close and re.match(r"(?:&lt;|&#(?:0*60|x0*3c);)(?:img|svg)\b",
@@ -455,8 +521,9 @@ def extract_payload(text, syn, labelled=True, constructed=True, prefer_construct
                     close = re.search(r"&lt;/script&gt;", frag, re.I)
                     if close:
                         frag = frag[:close.end()]
-            if _accept(frag):
+            if accept(frag, truncation_check=not whole):
                 return frag
+            TRUNCATED[syn] += accept(frag, truncation_check=False)
     if constructed and not prefer_constructed and _BUILD_HINT.search(text):
         return built_payload()
     return None
@@ -534,7 +601,7 @@ def label_attribution(q, related):
 def poc_sources(q):
     rows = [(pill(s), f"{n:,}", f"{d:,}", f"{i:,}") for s, n, d, i in q(
         """SELECT p.source, COUNT(*), COUNT(DISTINCT p.cve_id), COUNT(DISTINCT c.cve_id)
-           FROM poc p LEFT JOIN classification c USING(cve_id) GROUP BY 1 ORDER BY 2 DESC""")]
+           FROM poc_evidence p LEFT JOIN classification c USING(cve_id) GROUP BY 1 ORDER BY 2 DESC""")]
     return section("poc-sources", "Proof-of-concept sources",
                    p("PoC references linked to injection CVEs, by source database."),
                    tbl(["source", "PoC rows", "distinct CVEs", "injection CVEs"], rows,
@@ -556,7 +623,7 @@ def syntax_types(q, related):
         """SELECT c.syntax_type, COUNT(DISTINCT c.cve_id), COUNT(DISTINCT k.cve_id),
                   COUNT(DISTINCT e.cve_id)
            FROM classification c LEFT JOIN kev k USING(cve_id)
-           LEFT JOIN poc e USING(cve_id) GROUP BY 1 ORDER BY 2 DESC""")]
+           LEFT JOIN poc_evidence e USING(cve_id) GROUP BY 1 ORDER BY 2 DESC""")]
     return section("syntax", "Syntax types",
                    p("The embedded language each injection targets — the primary axis."),
                    tbl(["syntax", "count", "KEV", "with PoC", "share", ""], rows,
@@ -640,21 +707,21 @@ def matchertext_section(q, groups, mech_counts, prev_cves, total_cves, related):
         "and the quote / angle-bracket breakout is inert data", inert / (inert + reject)) + stat(
         f"{reject / (inert + reject):.0%}", "rejalt", "Rejected by VERIFY",
         f"<strong>{reject:,}</strong> payloads carry an unmatched matcher — the delimiter they "
-        "would escape with — so VERIFY (Alg. 1) rejects them", reject / (inert + reject)) + "</div>")
+        "would escape with — so VERIFY rejects them", reject / (inert + reject)) + "</div>")
     return section("matchertext", "Matchertext prevention by skeleton",
-                   p("Matchertext prevents an injection under two conditions (paper §2.4): "
+                   p("Matchertext prevents an injection under two conditions (paper, §3.2): "
                      "the value lands in a slot a matchertext-aware host delimits with a "
-                     f"matcher pair (\\eg {co('WHERE name = [ v ]')} for SQL), and the value "
+                     f"matcher pair (\\eg {co("WHERE name = M'( v )'")} for SQL), and the value "
                      "itself is valid matchertext, checked by the passive VERIFY scan "
-                     "(Algorithm 1) rather than by escaping. The canonical "
+                     "(paper, Fig. 2) rather than by escaping. The canonical "
                      f"{co('x&#39; OR &#39;1&#39;=&#39;1')} then fails two ways."),
                    callouts,
                    p("Running VERIFY on each payload-backed skeleton in a matcher-hostable "
                      "context splits prevention into the paper's two mechanisms:"),
                    mechbars,
-                   p(f"The {co('inert')} case is SQL/XSS (§4.7.1–2): the payload is valid "
+                   p(f"The {co('inert')} case is SQL/XSS (§5.1–5.2): the payload is valid "
                      "matchertext, so its quote or `<` is ordinary data read to the matched "
-                     f"close. The {co('rejected')} case is LDAP/PDF (§4.7.3–4): the native "
+                     f"close. The {co('rejected')} case is LDAP/PDF (§5.3–5.4): the native "
                      "delimiter is already a matcher, so the real payload carries the unmatched "
                      "one it would break out with, and VERIFY rejects it. A verdict is empty "
                      "only where matchertext structurally cannot help — execution/semantic "
@@ -718,7 +785,7 @@ def run(args):
 
     total = q("SELECT COUNT(*) FROM cve WHERE state='PUBLISHED'")[0][0]
     related = q("SELECT COUNT(*) FROM classification")[0][0]
-    with_poc = q("""SELECT COUNT(DISTINCT cve_id) FROM poc
+    with_poc = q("""SELECT COUNT(DISTINCT cve_id) FROM poc_evidence
                     WHERE cve_id IN (SELECT cve_id FROM classification)""")[0][0]
     groups = q("""SELECT syntax_type, skeleton, MIN(example), COUNT(*) c
                   FROM syntactic_group GROUP BY group_id ORDER BY c DESC""")

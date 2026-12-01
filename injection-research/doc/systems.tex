@@ -1,0 +1,91 @@
+\section{Stock compatibility and cost}
+\label{sec:appendix:systems}
+
+\paragraph{Stock SQL}
+The additive build passes every case of SQLite's full Tcl test suite
+(\dataSqliteSuiteTests cases) that the stock build passes; the stock build
+itself fails \dataSqliteSuiteStockErrors cases on our test machine. Three forms that
+the suite lacks read differently. A bracketed name with an unmatched matcher is
+an error (\verb|[a(b]|), a bracketed name with a matchertext escape is decoded
+(\verb|[a\c()b]| names \verb|a)b|), and an \verb|m| directly before a string that
+opens with a matcher is a value hole (\verb|SELECT m'(x)'| returns \texttt{x},
+not column \texttt{m} named \texttt{(x)}).
+
+\paragraph{Stock HTML}
+With both matchertext options off, the parse5 fork passes parse5's test suite
+unchanged. The serializer guard, on by default, changes two html5lib serializer
+tests, both trees whose stock output parses back as another tree: it refuses
+\texttt{plaintext}, which no end tag closes, and it writes back the line feed
+that a parser drops at the start of \texttt{pre}, \texttt{textarea}, and
+\texttt{listing}. With the parser option on, the html5lib tokenizer and tree
+construction tests pass unchanged, and Angular's \verb|[prop]="x"| attributes
+parse as in stock parse5. One stock form reads differently: an attribute name
+in brackets placed last with no value (\verb|<div [x]>|) is an element hole.
+
+\paragraph{Cost}
+\path{pipeline/perf.py} reports medians on one machine. The additive build
+runs \texttt{speedtest1} (main test set, in memory) in \dataPerfSpeedtestRatio of
+the stock time. A typed \texttt{?V} prepare costs \dataPerfTypedShortExtraNs\,ns
+more than a prepare and bind of a \dataPerfTypedShortLength-byte value, and
+\dataPerfTypedNsPerByte\,ns more per byte of a longer value; the in-band
+\verb|M'(|$\dots$\verb|)'| hole costs \dataPerfMtNsPerByte\,ns per byte. The
+parse5 fork parses its benchmark page in \dataPerfParseRatio of the time of its
+upstream base, with the option off or on, and serializes it in
+\dataPerfSerializeRatio with the guard on.
+
+\section{HTML in browsers, nested layers, and mutation XSS}
+\label{sec:appendix:html}
+
+\paragraph{Browsers}
+\path{pipeline/browsers.py} installs the Chromium \dataHtmlChromiumVersion, Firefox
+\dataHtmlFirefoxVersion, and WebKit \dataHtmlWebkitVersion builds of Playwright
+\dataPlaywrightVersion~\cite{playwright}.
+A document with \texttt{noscript}, the one element that depends on scripting,
+loads in a frame whose Content-Security-Policy blocks every script and fetch; any
+other is written into a document without a browsing context, where the full
+parser runs and nothing is fetched or run. For the \dataHtmlPageChecked documents each
+run samples, a page load gives the same tree as this write; Chromium's and
+WebKit's \texttt{DOMParser} do not, and we do not use it. Each browser judges the \dataHtmlBrowserCases cases
+against its own reading of the benign value; all three give parse5's verdict in all
+but \dataHtmlBrowserDiffers, all concatenation in an \texttt{option}, where
+parse5 drops markup that browsers keep.
+
+\paragraph{Escaping}
+The per-context arm applies the four rules of the OWASP cheat
+sheet~\cite{owasp_xss}: entities in element text, \verb|&#xHH;| in an attribute
+value, \verb|\xHH| in the JavaScript string, and \verb|\HHHHHH| in CSS. \texttt{html/template} skips the
+\texttt{onclick} fixture, where it writes a JavaScript string literal.
+Neither admits a breakout in the fixtures that are not semantic sinks
+(\dataHtmlEscapeContextBreakout, \dataHtmlAutoescapeBreakout). Sanitizers and
+Trusted Types delimit no value, so neither is an arm.
+
+\paragraph{JavaScript string}
+The script fixture writes \verb|var x = "|$v$\verb|";|. The JavaScript verdict is
+inert if the string literal ends at the fixture's quote and holds $v$; otherwise the
+script is compiled, never run: a breakout if it compiles, malformed if not.
+Concatenation breaks out in \dataHtmlJsConcatBreakout cases; the per-context arm
+and \texttt{html/template} hold \dataHtmlJsEscapeContextInert and
+\dataHtmlJsAutoescapeInert strings, the JavaScript-encoded hole all
+\dataHtmlJsComposeInert of \dataHtmlJsComposeCases.
+
+\paragraph{Mutation XSS}
+With matchertext, the only mutation-XSS route for a value is a second parse after
+a serializer writes it into raw text (L2). DOMPurify's mXSS fixtures~\cite{dompurify_fixtures}
+(\dataHtmlMxssProbes values) take that route through every arm as values: the
+stock writer lets \dataHtmlMxssStockBreakout cases out, and no hole, guarded
+writer, or matchertext writer lets any out, in parse5 or a browser
+(\dataHtmlMxssContainedBreakout of \dataHtmlMxssCases cases). Their other route,
+namespace confusion when a parsed fragment is written and parsed again, needs the
+value parsed as markup, which no hole does (rich HTML, outside the claim).
+
+\paragraph{Client path and fail-stop}
+DOM-based XSS (\dataSubTechniqueDomBased CVEs) runs in the page, so the page
+composes the HTML: the client arm runs \texttt{composeHtml}, serializes with the
+guard, and sets the result by \texttt{innerHTML}; the three browsers read no
+breakout from its \dataHtmlComposeDomCases documents. The checks are fail-stop at
+the writer: \textsc{Verify},
+\texttt{composeHtml}, and the guard refuse before any HTML leaves. A reader with
+the option stops at a malformed hole, as an XML parser does at a well-formedness
+error~\cite{xml10}; a hole lies in one tag token, which a streaming tokenizer
+holds until its \verb|>| anyway, or ends at matcher balance (MDATA), with no
+look-ahead.

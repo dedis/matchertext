@@ -44,7 +44,6 @@ GIT_REPOS = {
     # no open-source license remain research inputs; their terms are recorded in
     # the manifest and their files stay below data/raw, which is not exported.
     "awesome-poc": "https://github.com/Threekiii/Awesome-POC.git",
-    "wy876-poc": "https://github.com/wy876/POC.git",
     "penetration-testing-poc": "https://github.com/Mr-xn/Penetration_Testing_POC.git",
     "some-poc-or-exp": "https://github.com/coffeehb/Some-PoC-oR-ExP.git",
     "peiqi-wiki": "https://github.com/PeiQi0/PeiQi-WIKI-Book.git",
@@ -55,7 +54,6 @@ GIT_REPOS = {
 }
 SOURCE_METADATA = {
     "awesome-poc": {"license": "NOASSERTION", "use": "research-only"},
-    "wy876-poc": {"license": "NOASSERTION", "use": "repository terms apply"},
     "penetration-testing-poc": {"license": "Apache-2.0"},
     "some-poc-or-exp": {"license": "NOASSERTION", "use": "research-only"},
     "peiqi-wiki": {"license": "NOASSERTION", "use": "authorized research only"},
@@ -68,12 +66,14 @@ SOURCE_METADATA = {
 REDHAT_URL = "https://access.redhat.com/hydra/rest/securitydata/cve.json"
 DEBIAN_URL = "https://security-tracker.debian.org/tracker/data/json"
 # NIST SARD Juliet suites: synthetic cases whose paths encode the CWE, giving a
-# CWE-labeled corpus independent of the CVE record.
+# CWE-labeled corpus independent of the CVE record. The C suite is over the
+# GitHub file limit of the snapshot archive, so it comes from an immutable
+# Zenodo record of the same bytes.
 SARD_SUITES = {
     "juliet-java": "https://samate.nist.gov/SARD/downloads/test-suites/"
                    "2017-10-01-juliet-test-suite-for-java-v1-3.zip",
-    "juliet-c": "https://samate.nist.gov/SARD/downloads/test-suites/"
-                "2017-10-01-juliet-test-suite-for-c-cplusplus-v1-3.zip",
+    "juliet-c": "https://zenodo.org/records/4701387/files/"
+                "Juliet_Test_Suite_v1.3_for_C_Cpp.zip?download=1",
 }
 REFRESH = False
 
@@ -182,7 +182,8 @@ def run(args):
 
     pin(manifest, "kev", KEV_URL, RAW / "kev.json", today)
 
-    date = getattr(args, "epss_date", None) or manifest.get("epss", {}).get("date") \
+    date = getattr(args, "epss_date", None) \
+        or (not REFRESH and manifest.get("epss", {}).get("date")) \
         or str(today - datetime.timedelta(days=1))
     pin(manifest, "epss", EPSS_URL.format(date=date),
         RAW / "epss" / f"epss_scores-{date}.csv.gz", today, date=date)
