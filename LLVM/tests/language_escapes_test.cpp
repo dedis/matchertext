@@ -33,6 +33,8 @@ namespace {
     std::optional<bool> m = std::nullopt;
     /// Expected toothpicks kept because they open an interpolation; nullopt skips the check.
     std::optional<uint64_t> interpolation = std::nullopt;
+    /// Expected toothpicks left with \[m] escape runs, under both policies; nullopt skips the check.
+    std::optional<uint64_t> escape = std::nullopt;
   };
 
   struct Case {
@@ -87,7 +89,10 @@ d = "\uD83D";
 e = "a\[b";
 f = "\134\x5C\u{5C}\1";
 g = "a`b(";
-)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(t\nu)", .converted = 0}, {.value = R"(\uD83D\uDE00)", .converted = 0}, {.value = R"(\uD83D)", .converted = 1, .raw = false, .m = false}, {.value = R"(a\[b)", .converted = 1, .raw = true, .m = false}, {.value = R"(\134\x5C\u{5C}\1)", .converted = 4}, {.value = R"(a`b()", .converted = 0, .raw = false, .m = false}}},
+h = `\"a\"${x}\"b\"`;
+)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(t\nu)", .converted = 0}, {.value = R"(\uD83D\uDE00)", .converted = 0}, {.value = R"(\uD83D)", .converted = 1, .raw = false, .m = false}, {.value = R"(a\[b)", .converted = 1, .raw = true, .m = false}, {.value = R"(\134\x5C\u{5C}\1)", .converted = 4}, {.value = R"(a`b()", .converted = 0, .raw = false, .m = false},
+        // The interpolation splits the \[m] run: one run on each side.
+        {.value = R"(\"a\"\"b\")", .converted = 0, .escape = 2}}},
 
       {LanguageEnum::TypeScript, "ts", R"src(
 let a: string = "ab\\d\n";
@@ -320,14 +325,18 @@ string t = "\x00\134";
       const bool raw = e["rawHolds"].GetNumber() != 0.0;
       const bool m = e["mHolds"].GetNumber() != 0.0;
       const auto interpolation = static_cast<uint64_t>(e["keptInterpolation"].GetNumber());
+      const auto escapeReadable = static_cast<uint64_t>(e["escapeReadable"].GetNumber());
+      const auto escapeStrict = static_cast<uint64_t>(e["escapeStrict"].GetNumber());
       if (strings >= c.strings.size()) {
         std::cerr << name << ": unexpected string <" << value << ">\n";
         ok = false;
       } else if (const Sample &want = c.strings[strings];
                  (want.value && value != *want.value) || converted != want.converted ||
                  (want.raw && raw != *want.raw) || (want.m && m != *want.m) ||
-                 (want.interpolation && interpolation != *want.interpolation)) {
+                 (want.interpolation && interpolation != *want.interpolation) ||
+                 (want.escape && (escapeReadable != *want.escape || escapeStrict != *want.escape))) {
         std::cerr << name << ": string " << strings << " <" << value << "> converted=" << converted << " raw=" << raw << " m=" << m
+                  << " escape=" << escapeReadable << '/' << escapeStrict
                   << ", expected <" << want.value.value_or("(any)") << "> converted=" << want.converted
                   << " raw=" << (want.raw ? std::to_string(*want.raw) : "(any)")
                   << " m=" << (want.m ? std::to_string(*want.m) : "(any)") << '\n';

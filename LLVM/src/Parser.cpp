@@ -342,6 +342,8 @@ uint64_t Parser::CountRawStringToothpicks(const std::string_view body, RawLitera
     literal->content.append(counter.Content());
     literal->holdable = literal->holdable && counter.Holdable();
     literal->kept += counter.KeptToothpicks();
+    literal->escapeReadable += counter.EscapeRunCount(false);
+    literal->escapeStrict += counter.EscapeRunCount(true);
   }
   return count;
 }
@@ -440,6 +442,8 @@ bool Parser::ParseC_CPP(const std::string &path, const LanguageEnum language, Se
           const auto backslashes = static_cast<uint64_t>(std::ranges::count(body, '\\'));
           convertedToothpicks += backslashes;
           literal.kept.raw += backslashes;
+          literal.escapeReadable += backslashes; // no escapes to rewrite
+          literal.escapeStrict += backslashes;
           literal.content += body;
         } else
           convertedToothpicks += CountRawStringToothpicks(body, &literal, IsWidePrefix(spelling));
@@ -475,6 +479,8 @@ bool Parser::ParseC_CPP(const std::string &path, const LanguageEnum language, Se
         {"keptUnwritable", Serde::JSON(static_cast<double>(literal.kept.unwritable))},
         {"keptControl", Serde::JSON(static_cast<double>(literal.kept.control))},
         {"notMatchertext", Serde::JSON(notMatchertext ? 1.0 : 0.0)},
+        {"escapeReadable", Serde::JSON(static_cast<double>(literal.escapeReadable))},
+        {"escapeStrict", Serde::JSON(static_cast<double>(literal.escapeStrict))},
         {"begin", Serde::JSON(static_cast<double>(begin))},
         {"end", Serde::JSON(static_cast<double>(end))}
       }));
@@ -528,6 +534,8 @@ void Parser::GatherStatistics(
       hints.kept = {number("keptRaw"), number("keptUnknownEscape"), number("keptInterpolation"),
                     number("keptBackslash"), number("keptUnwritable"), number("keptControl")};
       hints.notMatchertext = number("notMatchertext") != 0;
+      hints.escapeReadable = number("escapeReadable");
+      hints.escapeStrict = number("escapeStrict");
       const SampleOutcome outcome = process(
         std::move(value), STRING_STATS, STRING_NESTED_STATS, &STRING_LANG_STATS, false, path,
         inputPath.empty() ? std::string_view(path) : inputPath,
@@ -696,6 +704,11 @@ Parser::SampleOutcome Parser::process(
   /// their own mode rather than re-decoding the concatenated body.
   const bool compliantStringLiteral = langStats != nullptr && unmatched == 0;
   const uint64_t convertedToothpicks = compliantStringLiteral ? hint.converted : toothpicks;
+  /// Toothpicks left if every string literal, compliant or not, stays conventional
+  /// and its greedy runs of escapes become \[m] matchertext escapes (hint.escape*,
+  /// computed at extraction time); comments are counted unchanged.
+  const uint64_t escapeReadable = langStats != nullptr ? hint.escapeReadable : toothpicks;
+  const uint64_t escapeStrict = langStats != nullptr ? hint.escapeStrict : toothpicks;
 
   /// Binary data is out of matchertext's scope (see InMatchertextScope): it counts
   /// toward the sample, character, toothpick and language stats only.
@@ -768,6 +781,8 @@ Parser::SampleOutcome Parser::process(
       AtomicAdd(s.withToothpicksConverted, 1.0);
     AtomicAdd(s.toothpicksConverted, static_cast<double>(convertedToothpicks));
     AtomicMax(s.toothpicksConvertedMax, static_cast<double>(convertedToothpicks));
+    AtomicAdd(s.toothpicksEscapeReadable, static_cast<double>(escapeReadable));
+    AtomicAdd(s.toothpicksEscapeStrict, static_cast<double>(escapeStrict));
 
     /// Per-sample reduction (%), accumulated so DeriveStats can report the mean
     /// of per-sample reductions rather than a value algebraically identical to

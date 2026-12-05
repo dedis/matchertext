@@ -102,6 +102,11 @@ bool TestRawAndAdjacent() {
   // The two metrics are now genuinely distinct.
   ok &= CheckEq("raw.strings.reduction_total", strings.toothpicksReductionTotal, 60.0);
   ok &= CheckEq("raw.strings.reduction_avg", strings.toothpicksReductionAvg, 100.0 / 3.0);
+  // \[m] escape runs stay inside one segment: "\"items\": [", "\"one\",", and "\"two\""
+  // each keep 1 of their 2 toothpicks, and kRegex is already raw: 3 + 4 = 7 of 10.
+  ok &= CheckEq("raw.strings.escape_readable", strings.toothpicksEscapeReadable, 7.0);
+  ok &= CheckEq("raw.strings.escape_strict", strings.toothpicksEscapeStrict, 7.0);
+  ok &= CheckEq("raw.strings.escape_reduction_readable", strings.toothpicksEscapeReductionReadable, 30.0);
   ok &= CheckEq("raw.docs.count", docs.count, 1.0);
   ok &= CheckEq("raw.lang.total", static_cast<double>(lang.total), 3.0);
 

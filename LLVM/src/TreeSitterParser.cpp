@@ -432,6 +432,8 @@ namespace {
     /// matchertext, which keeps all of them.
     RawRewrite::Kept kept;
     bool notMatchertext = false;
+    /// Toothpicks left with \[m] escape runs: readability and strict policies.
+    uint64_t escapeReadable = 0, escapeStrict = 0;
   };
 
   // Native raw form outcome of a rewritten content.
@@ -503,10 +505,17 @@ namespace {
           (text.starts_with('~') && text.size() > 1 &&
            (std::isupper(static_cast<unsigned char>(text[1])) || text.substr(1).starts_with("\"\"\"")))));
 
+    // A gap between body spans is a hole, such as an interpolation, which a \[m] run cannot span.
+    const auto breakAtGap = [&](const size_t i) {
+      if (i > 0 && scratch.spans[i].start > scratch.spans[i - 1].end)
+        counter.Break();
+    };
     if (source == EscapeSource::Nodes) {
       escapeSpans(node, src, scratch.stack, scratch.escapes);
       size_t e = 0;
-      for (const auto [start, end]: scratch.spans) {
+      for (size_t i = 0; i < scratch.spans.size(); ++i) {
+        breakAtGap(i);
+        const auto [start, end] = scratch.spans[i];
         uint32_t at = start;
         for (; e < scratch.escapes.size() && scratch.escapes[e].start < end; ++e) {
           if (scratch.escapes[e].start < at)
@@ -520,8 +529,11 @@ namespace {
     } else if (verbatim)
       counter.Literal(body);
     else
-      for (const auto [start, end]: scratch.spans)
+      for (size_t i = 0; i < scratch.spans.size(); ++i) {
+        breakAtGap(i);
+        const auto [start, end] = scratch.spans[i];
         lexEscapes(source, src.substr(start, end - start), context, counter, scratch.escape);
+      }
     uint64_t converted = counter.Count();
     // Decoding can create matchers (\x5B is '['). A literal whose decoded content
     // is not matchertext cannot be rewritten and keeps all its toothpicks.
@@ -533,6 +545,8 @@ namespace {
       : Rewrite{converted, false, false};
     out.kept = counter.KeptToothpicks();
     out.notMatchertext = !matchertext;
+    out.escapeReadable = counter.EscapeRunCount(false);
+    out.escapeStrict = counter.EscapeRunCount(true);
     /// A Swift interpolation \(name), \#(name) in #"..."#, is literal text to the
     /// rewrite; its backslash is not that of an already raw literal.
     if (rules.source == EscapeSource::Swift) {
@@ -596,6 +610,8 @@ namespace {
             {"keptUnwritable", Serde::JSON(static_cast<double>(r.kept.unwritable))},
             {"keptControl", Serde::JSON(static_cast<double>(r.kept.control))},
             {"notMatchertext", Serde::JSON(r.notMatchertext ? 1.0 : 0.0)},
+            {"escapeReadable", Serde::JSON(static_cast<double>(r.escapeReadable))},
+            {"escapeStrict", Serde::JSON(static_cast<double>(r.escapeStrict))},
             {"begin", Serde::JSON(static_cast<double>(ts_node_start_byte(node)))},
             {"end", Serde::JSON(static_cast<double>(ts_node_end_byte(node)))}
           }));

@@ -81,8 +81,18 @@ namespace RawRewrite {
       void Literal(std::string_view text);
       /// One escape sequence, starting with a backslash.
       void Escape(std::string_view text);
+      /// A hole in the literal, such as an interpolation: no \[m] escape spans it.
+      void Break();
       /// Toothpicks in the raw literal; also builds Content().
       uint64_t Count();
+      /// After Count(): toothpicks left if the literal stays conventional and each
+      /// greedy run of escapes, from the first escape to the last, becomes one
+      /// matchertext escape \[m] with the decoding of the raw rewrite. A run is
+      /// rewritten only if m is matchertext and 1 + its backslashes are fewer than
+      /// the run's. Escapes a raw literal cannot write and holes split runs; with
+      /// `strict`, escapes of control characters other than tab, LF, and CR split
+      /// runs too, else m holds them raw.
+      [[nodiscard]] uint64_t EscapeRunCount(bool strict) const;
       /// After Count(): true if every escape decodes to characters a raw literal can hold.
       [[nodiscard]] bool Holdable() const;
       /// After Count(): the raw-literal content, every escape decoded and normalized.
@@ -93,8 +103,19 @@ namespace RawRewrite {
       static constexpr int32_t kLiteral = -1;
       /// Owner of an unknown escape kept as written.
       static constexpr int32_t kKeptEscape = -2;
+      /// Item of a Break().
+      static constexpr int32_t kBreak = -3;
+
+      /// Literal text, escape, or break, in source order, with its decoded bytes
+      /// [begin, end) and the backslashes of its source text.
+      struct Item {
+        size_t begin, end;
+        uint64_t backslashes;
+        int32_t id; // escape index, kLiteral, or kBreak
+      };
 
       Dialect dialect;
+      std::vector<Item> items;
       /// Decoded bytes before normalization; owner is the escape index or kLiteral.
       std::string bytes;
       std::vector<int32_t> owner;
