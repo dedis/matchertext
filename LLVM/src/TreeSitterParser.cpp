@@ -74,7 +74,7 @@ namespace {
   }
 
   // ---- node-type classification --------------------------------------------
-  enum class Kind { Other, String, Comment };
+  enum class Kind { Other, String, Char, Comment };
 
   struct Classifier {
     std::unordered_set<std::string_view> stringTypes;
@@ -90,7 +90,13 @@ namespace {
       // string/comment node-type spellings across grammars.
       if (t.find("comment") != std::string_view::npos)
         return Kind::Comment;
-      if (t.find("string") != std::string_view::npos || t == "char" || t.find("char_literal") != std::string_view::npos)
+      // Character literals across the grammars: char_literal (Rust, Objective-C,
+      // GLSL, HLSL), char (Haskell, Erlang, Elixir), character_literal (Java, C#,
+      // Kotlin, Scala), rune_literal (Go), character (OCaml, Ruby).
+      if (t == "char" || t == "character" || t == "character_literal" || t == "rune_literal" ||
+          t.ends_with("char_literal"))
+        return Kind::Char;
+      if (t.find("string") != std::string_view::npos)
         return Kind::String;
       return Kind::Other;
     }
@@ -218,11 +224,11 @@ namespace {
     return {ts_node_start_byte(node), ts_node_end_byte(node)};
   }
 
-  // Body of a string node as source spans in order. Content/fragment children
-  // exclude delimiters and interpolations; escape and ERROR nodes beside them
+  // Body of a string or character node as source spans in order. Content/fragment
+  // children exclude delimiters and interpolations; escape and ERROR nodes beside them
   // belong to the body too. Without content children, the body is the node text without its
-  // delimiters.
-  void bodySpans(const TSNode node, const std::string_view src, std::vector<Span> &spans) {
+  // delimiters: its quotes, or the ? (Ruby, Elixir) or $ (Erlang) of a `character`.
+  void bodySpans(const TSNode node, const std::string_view src, const bool character, std::vector<Span> &spans) {
     spans.clear();
     const uint32_t n = ts_node_named_child_count(node);
     bool content = false;
@@ -237,7 +243,9 @@ namespace {
       }
       return;
     }
-    const std::string_view text = stripDelimiters(nodeText(node, src));
+    const std::string_view whole = nodeText(node, src);
+    const std::string_view text =
+        character && (whole.starts_with('?') || whole.starts_with('$')) ? whole.substr(1) : stripDelimiters(whole);
     const auto start = static_cast<uint32_t>(text.data() - src.data());
     spans.push_back({start, start + static_cast<uint32_t>(text.size())});
   }
@@ -467,7 +475,8 @@ namespace {
     return count;
   }
 
-  Rewrite rewrite(const LanguageEnum language, const TSNode node, const std::string_view src, const std::string_view body, const EscapeRules &rules, StringScratch &scratch) {
+  Rewrite rewrite(const LanguageEnum language, const TSNode node, const std::string_view src, const std::string_view body,
+                  const bool character, const EscapeRules &rules, StringScratch &scratch) {
     const std::string_view text = nodeText(node, src);
     const size_t quote = text.find_first_of("\"'`");
     // The opening quote run, for languages whose raw form keeps the quote style.
@@ -510,8 +519,13 @@ namespace {
       if (i > 0 && scratch.spans[i].start > scratch.spans[i - 1].end)
         counter.Break();
     };
-    if (source == EscapeSource::Nodes) {
+    if (source == EscapeSource::Nodes)
       escapeSpans(node, src, scratch.stack, scratch.escapes);
+    // A character literal holds one character or one escape; some grammars (Java,
+    // Go, Scala) mark no escape node inside it.
+    if (source == EscapeSource::Nodes && character && scratch.escapes.empty() && body.starts_with('\\')) {
+      counter.Escape(body);
+    } else if (source == EscapeSource::Nodes) {
       size_t e = 0;
       for (size_t i = 0; i < scratch.spans.size(); ++i) {
         breakAtGap(i);
@@ -585,14 +599,17 @@ namespace {
       stack.pop_back();
 
       // Anonymous nodes are tokens such as the TypeScript `string` keyword.
-      switch (ts_node_is_named(node) ? cls.classify(ts_node_type(node)) : Kind::Other) {
+      const Kind kind = ts_node_is_named(node) ? cls.classify(ts_node_type(node)) : Kind::Other;
+      switch (kind) {
         case Kind::Comment:
           out.PushBack(makeObj("comment", nodeText(node, src)));
           continue;
-        case Kind::String: {
-          bodySpans(node, src, scratch.spans);
+        case Kind::String:
+        case Kind::Char: {
+          const bool character = kind == Kind::Char;
+          bodySpans(node, src, character, scratch.spans);
           const std::string_view body = bodyText(src, scratch.spans, scratch.body);
-          const Rewrite r = rewrite(language, node, src, body, rules, scratch);
+          const Rewrite r = rewrite(language, node, src, body, character, rules, scratch);
           out.PushBack(Serde::JSON::Object({
             {"kind", Serde::JSON("string")},
             {"value", Serde::JSON(body)},

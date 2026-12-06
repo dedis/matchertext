@@ -240,19 +240,27 @@ static bool IsStringToken(const clang::Token &tok) {
          tok.is(clang::tok::utf32_string_literal);
 }
 
-// Returns the source-form body of one string token.
-// Normal strings keep escapes as written.
+static bool IsCharToken(const clang::Token &tok) {
+  return tok.is(clang::tok::char_constant) ||
+         tok.is(clang::tok::wide_char_constant) ||
+         tok.is(clang::tok::utf8_char_constant) ||
+         tok.is(clang::tok::utf16_char_constant) ||
+         tok.is(clang::tok::utf32_char_constant);
+}
+
+// Returns the source-form body of one string or character token, whose quote is
+// `delimiter`. Normal literals keep escapes as written.
 // Raw strings return verbatim raw body.
 // `isRaw` is set to true iff the token is a raw string literal (R"delim(...)delim");
 // this lets callers count toothpicks per-segment without re-decoding raw bodies.
-static std::string ExtractLiteralBody(std::string_view spelling, bool &isRaw) {
+static std::string ExtractLiteralBody(std::string_view spelling, bool &isRaw, const char delimiter) {
   isRaw = false;
-  const size_t quote = spelling.find('"');
+  const size_t quote = spelling.find(delimiter);
   if (quote == std::string_view::npos)
     return {};
 
-  if (const bool raw = quote > 0 && spelling[quote - 1] == 'R'; !raw) {
-    const size_t end = spelling.rfind('"');
+  if (const bool raw = delimiter == '"' && quote > 0 && spelling[quote - 1] == 'R'; !raw) {
+    const size_t end = spelling.rfind(delimiter);
     if (end == std::string_view::npos || end <= quote)
       return {};
     return std::string(spelling.substr(quote + 1, end - quote - 1));
@@ -416,8 +424,10 @@ bool Parser::ParseC_CPP(const std::string &path, const LanguageEnum language, Se
     if (tok.is(clang::tok::eof))
       break;
 
-    /// Handle string literal tokens.
-    if (IsStringToken(tok)) {
+    /// Handle string and character literal tokens. A character literal is a sample
+    /// like a string literal, but is never concatenated with its neighbours.
+    if (IsStringToken(tok) || IsCharToken(tok)) {
+      const bool character = IsCharToken(tok);
       std::string value;
       uint64_t convertedToothpicks = 0;
       RawLiteral literal; // the raw rewrite of the concatenated segments
@@ -431,7 +441,7 @@ bool Parser::ParseC_CPP(const std::string &path, const LanguageEnum language, Se
       do {
         const std::string spelling = clang::Lexer::getSpelling(current, srcMgr, langOpts);
         bool isRaw = false;
-        std::string body = ExtractLiteralBody(spelling, isRaw);
+        std::string body = ExtractLiteralBody(spelling, isRaw, character ? '\'' : '"');
 
         /// Toothpicks that survive rewriting this segment as a raw string literal,
         /// counted per-segment so adjacent normal+raw literals are each handled in
@@ -451,7 +461,7 @@ bool Parser::ParseC_CPP(const std::string &path, const LanguageEnum language, Se
 
         value += body;
         lexer.LexFromRawLexer(current);
-      } while (IsStringToken(current));
+      } while (!character && IsStringToken(current));
 
       tok = current;
       pending = true;

@@ -513,7 +513,7 @@ out = ["# Whole-File Compliance", note,
        "<!-- Fragments: all string literals and comments of the file are compliant; this is the "
        "file compliance of files.md. Whole file: the file's entire source text is matchertext, "
        "string literals of binary data (out of matchertext's scope, like in the fragments) blanked "
-       "out. Character literals are not fragments, so they count only in the whole-file check. "
+       "out. Character literals are fragments, like string literals. "
        "Fragment-free files have no string literal and no comment, so their fragments are "
        "compliant by default. -->"]
 

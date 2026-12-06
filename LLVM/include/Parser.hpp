@@ -67,6 +67,9 @@ class Parser final {
      *     translation rules:
      *       "hello" "world" → "helloworld"
      *
+     *   - All C/C++ character literal tokens, as string samples of their own:
+     *       'a'  L'a'  u8'a'  u'a'  U'a'
+     *
      *   - All comment tokens:
      *       // single-line comments
      *       /\* block comments *\/

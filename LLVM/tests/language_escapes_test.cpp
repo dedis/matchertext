@@ -53,7 +53,9 @@ const char *b = "\x00\x01";
 const char *c = "\xc3\xa9";
 const char *d = "\xe9\r";
 const char *e = "\a\b\f\v\t\"";
-)src", {{.value = R"(ab\\d\n)", .converted = 1, .raw = false, .m = true}, {.value = R"(\x00\x01)", .converted = 2, .raw = false, .m = true}, {.value = R"(\xc3\xa9)", .converted = 0}, {.value = R"(\xe9\r)", .converted = 1, .raw = false, .m = false}, {.value = R"(\a\b\f\v\t\")", .converted = 4}}},
+const char f = '[';
+const char g = '\'';
+)src", {{.value = R"(ab\\d\n)", .converted = 1, .raw = false, .m = true}, {.value = R"(\x00\x01)", .converted = 2, .raw = false, .m = true}, {.value = R"(\xc3\xa9)", .converted = 0}, {.value = R"(\xe9\r)", .converted = 1, .raw = false, .m = false}, {.value = R"(\a\b\f\v\t\")", .converted = 4}, {.value = "[", .converted = 0}, {.value = R"(\')", .converted = 0}}},
 
       {LanguageEnum::CPP, "cpp", R"src(
 const char *a = R"(r\n)";
@@ -69,7 +71,8 @@ var c = "\xc3\xa9"
 var d = "\xe9"
 var e = "\000\a\v"
 var f = "\134\x5C\u005C\U0000005C"
-)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(r\n)", .converted = 1, .raw = true, .m = true}, {.value = R"(\xc3\xa9)", .converted = 0, .raw = true, .m = true}, {.value = R"(\xe9)", .converted = 1, .raw = false, .m = false}, {.value = R"(\000\a\v)", .converted = 3}, {.value = R"(\134\x5C\u005C\U0000005C)", .converted = 4}}},
+var g = '\x5C'
+)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(r\n)", .converted = 1, .raw = true, .m = true}, {.value = R"(\xc3\xa9)", .converted = 0, .raw = true, .m = true}, {.value = R"(\xe9)", .converted = 1, .raw = false, .m = false}, {.value = R"(\000\a\v)", .converted = 3}, {.value = R"(\134\x5C\u005C\U0000005C)", .converted = 4}, {.value = R"(\x5C)", .converted = 1}}},
 
       {LanguageEnum::Python, "py", R"src(
 a = "ab\\d\n"
@@ -105,8 +108,9 @@ class T {
   String b = "\0\s";
   String c = "\uD83D\uDE00";
   String d = "\134\177";
+  char e = '\n';
 }
-)src", {{.value = R"(ab\\d\n)", .converted = 1, .raw = false, .m = true}, {.value = R"(\0\s)", .converted = 1}, {.value = R"(\uD83D\uDE00)", .converted = 0}, {.value = R"(\134\177)", .converted = 2}}},
+)src", {{.value = R"(ab\\d\n)", .converted = 1, .raw = false, .m = true}, {.value = R"(\0\s)", .converted = 1}, {.value = R"(\uD83D\uDE00)", .converted = 0}, {.value = R"(\134\177)", .converted = 2}, {.value = R"(\n)", .converted = 0}}},
 
       {LanguageEnum::CSharp, "cs", R"src(
 class T {
@@ -114,8 +118,9 @@ class T {
   string b = @"v\n";
   string c = "\e\x41";
   string d = "\x0000\u005C";
+  char e = '\n';
 }
-)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(v\n)", .converted = 1}, {.value = R"(\e\x41)", .converted = 1}, {.value = R"(\x0000\u005C)", .converted = 2}}},
+)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(v\n)", .converted = 1}, {.value = R"(\e\x41)", .converted = 1}, {.value = R"(\x0000\u005C)", .converted = 2}, {.value = R"(\n)", .converted = 0}}},
 
       {LanguageEnum::Rust, "rs", R"src(
 fn f() {
@@ -124,8 +129,9 @@ fn f() {
   let c = b"\xe9";
   let d = "\u{1F600}\0";
   let e = "\x00\x5C";
+  let f = '\n';
 }
-)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(r\n)", .converted = 1}, {.value = R"(\xe9)", .converted = 0}, {.value = R"(\u{1F600}\0)", .converted = 1}, {.value = R"(\x00\x5C)", .converted = 2}}},
+)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(r\n)", .converted = 1}, {.value = R"(\xe9)", .converted = 0}, {.value = R"(\u{1F600}\0)", .converted = 1}, {.value = R"(\x00\x5C)", .converted = 2}, {.value = R"(\n)", .converted = 0}}},
 
       {LanguageEnum::Ruby, "rb", R"src(
 a = "ab\\d\n"
@@ -135,7 +141,8 @@ d = "\xe9"
 e = %q(a\\b\n(x))
 f = "\134\x5C\0"
 g = "\C-a\M-a\e"
-)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(a\\b\n)", .converted = 2, .raw = true, .m = true}, {.value = R"(\e\cA\u{41 42})", .converted = 2}, {.value = R"(\xe9)", .converted = 1}, {.value = R"(a\\b\n(x))", .converted = 2}, {.value = R"(\134\x5C\0)", .converted = 3}, {.value = R"(\C-a\M-a\e)", .converted = 3}}},
+h = ?\n
+)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(a\\b\n)", .converted = 2, .raw = true, .m = true}, {.value = R"(\e\cA\u{41 42})", .converted = 2}, {.value = R"(\xe9)", .converted = 1}, {.value = R"(a\\b\n(x))", .converted = 2}, {.value = R"(\134\x5C\0)", .converted = 3}, {.value = R"(\C-a\M-a\e)", .converted = 3}, {.value = R"(\n)", .converted = 0}}},
 
       {LanguageEnum::PHP, "php", R"src(<?php
 $a = "ab\\d\n";
@@ -176,7 +183,8 @@ let g = #"x \#(n) \d"#
 val a = "ab\\d\n"
 val b = """r\n"""
 val c = "\u005C\t"
-)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(r\n)", .converted = 1}, {.value = R"(\u005C\t)", .converted = 1}}},
+val d = '\n'
+)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(r\n)", .converted = 1}, {.value = R"(\u005C\t)", .converted = 1}, {.value = R"(\n)", .converted = 0}}},
 
       {LanguageEnum::R, "r", R"src(
 a <- "ab\\d\n"
@@ -192,8 +200,9 @@ object T {
   val b = raw"r\n"
   val c = """t\n"""
   val d = "\u0000\u005C"
+  val e = '\n'
 }
-)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = std::nullopt, .converted = 1}, {.value = R"(t\n)", .converted = 1}, {.value = R"(\u0000\u005C)", .converted = 2}}},
+)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = std::nullopt, .converted = 1}, {.value = R"(t\n)", .converted = 1}, {.value = R"(\u0000\u005C)", .converted = 2}, {.value = R"(\n)", .converted = 0}}},
 
       {LanguageEnum::Haskell, "hs", R"src(
 a = "ab\\d\n"
@@ -206,7 +215,8 @@ c = '\n'
 let a = "ab\\d\n"
 let b = {|q\n|}
 let c = "\092\o134\d"
-)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(q\n)", .converted = 1}, {.value = R"(\092\o134\d)", .converted = 3}}},
+let d = '\n'
+)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(q\n)", .converted = 1}, {.value = R"(\092\o134\d)", .converted = 3}, {.value = R"(\n)", .converted = 0}}},
 
       {LanguageEnum::Erlang, "erl", R"src(
 f() -> {"ab\\d\n", "\^A\d\x{41}", ~S"s\n", ~s"t\n", $\n}.
@@ -217,7 +227,8 @@ a = "ab\\d\n"
 b = ~S(s\n)
 c = "\e\xe9"
 d = "\d\x00\x41"
-)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(s\n)", .converted = 1}, {.value = R"(\e\xe9)", .converted = 2}, {.value = R"(\d\x00\x41)", .converted = 2}}},
+e = ?\n
+)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(s\n)", .converted = 1}, {.value = R"(\e\xe9)", .converted = 2}, {.value = R"(\d\x00\x41)", .converted = 2}, {.value = R"(\n)", .converted = 0}}},
 
       {LanguageEnum::Dart, "dart", R"src(
 var a = "ab\\d\n";
@@ -230,7 +241,8 @@ var d = "\x5C\u{5C}\u005C";
 const char *a = "ab\\d\n";
 NSString *b = @"\xc3\xa9\a";
 const char *c = "\x00\134";
-)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(\xc3\xa9\a)", .converted = 1}, {.value = R"(\x00\134)", .converted = 2}}},
+char d = '\n';
+)src", {{.value = R"(ab\\d\n)", .converted = 1}, {.value = R"(\xc3\xa9\a)", .converted = 1}, {.value = R"(\x00\134)", .converted = 2}, {.value = R"(\n)", .converted = 0}}},
 
       {LanguageEnum::GLSL, "glsl", R"src(#version 450
 // comment with an unmatched (
