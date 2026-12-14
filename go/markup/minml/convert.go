@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,37 +15,40 @@ import (
 	"github.com/dedis/matchertext/go/markup/xml"
 )
 
-// Convert parses a MinML source file and writes the HTML or XML output to w,
-// as its document type ![html] or ![xml] declares; without one, the output is HTML.
+// Convert parses a MinML source file or directory and writes the HTML or XML
+// output to w, as each document's ![html] or ![xml] header declares; without
+// one, the output is HTML.
+//
+// When path is a directory, only files matching extensions are converted. When
+// path is a single file, it is converted regardless of its extension.
 func Convert(path string, w io.Writer, isStdOut bool, extensions []string) error {
 	fi, err := os.Stat(path)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
-	// Convert all files from source
-	switch mode := fi.Mode(); {
-	case mode.IsDir():
-		return filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
+	if fi.IsDir() {
+		return filepath.WalkDir(path, func(p string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if entry.IsDir() {
 				return nil
 			}
+			if isMinml, _ := IsMinmlFile(p, extensions); !isMinml {
+				return nil
+			}
 
 			if isStdOut {
-				fmt.Println("\n" + path + ": ")
+				if _, err := fmt.Fprintf(w, "\n%s: \n", p); err != nil {
+					return err
+				}
 			}
-			return convert(path, w, extensions)
+			return convertFile(p, w)
 		})
-	case mode.IsRegular():
-		if err := convert(path, w, extensions); err != nil {
-			return err
-		}
 	}
 
-	return nil
+	return convertFile(path, w)
 }
 
 // ConvertString takes MinML string content and returns the HTML or XML output.
@@ -54,32 +56,15 @@ func ConvertString(content string) (string, error) {
 	r := strings.NewReader(content)
 	buf := bytes.NewBuffer(nil)
 
-	err := convertFromReader(r, buf, "string")
-	if err != nil {
+	if err := ConvertReader(r, buf, "string"); err != nil {
 		return "", err
 	}
 	return buf.String(), nil
 }
 
-// convert converts a single minml file to HTML or XML
-// Non-.minml files are ignored.
-func convert(path string, w io.Writer, extensions []string) error {
-	if isMinml, _ := IsMinmlFile(path, extensions); !isMinml {
-		return nil
-	}
-
-	file, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("opening %v: %w", path, err)
-	}
-	defer file.Close()
-
-	return convertFromReader(file, w, path)
-}
-
-// convertFromReader parses MinML from r and writes HTML or XML to w.
+// ConvertReader parses MinML from r and writes HTML or XML to w.
 // name is used only in error messages.
-func convertFromReader(r io.Reader, w io.Writer, name string) error {
+func ConvertReader(r io.Reader, w io.Writer, name string) error {
 	mp := NewTreeParser(r).WithTransformer(EntityTransformer).WithTransformer(QuoteTransformer)
 	ns, err := mp.ParseAST()
 	if err != nil {
@@ -91,6 +76,17 @@ func convertFromReader(r io.Reader, w io.Writer, name string) error {
 	}
 
 	return nil
+}
+
+// convertFile opens path and converts its MinML content to HTML or XML.
+func convertFile(path string, w io.Writer) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("opening %v: %w", path, err)
+	}
+	defer file.Close()
+
+	return ConvertReader(file, w, path)
 }
 
 // writerFor returns the writer for the document type that ns declares:

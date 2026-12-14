@@ -60,56 +60,51 @@ const reloadScript = `<script>
 
 // Server starts a local HTTP server that serves converted MinML files.
 // It copies the source path (file or directory) into a BuildTarget (in-memory
-// or on-disk), converts all .minml files to .html with live-reload script
-// injection, then serves the result on the given port. Source files are watched
-// for changes and automatically re-converted, triggering browser reloads via SSE.
-func Server(path string, port string, noOpen, diskBuild bool, extensions []string) {
+// or on-disk), converts all MinML files to HTML (with live-reload script
+// injection) or XML, then serves the result on the given port. Source files
+// are watched for changes and automatically re-converted, triggering browser
+// reloads via SSE.
+func Server(path string, port string, noOpen, diskBuild bool, extensions []string) error {
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	fi, err := os.Stat(absPath)
+	if err != nil {
+		return err
+	}
+
 	// Create the build target (in-memory or on-disk)
 	var target server_structs.BuildTarget
 	if diskBuild {
-		target = server_structs.NewDiskTarget("__build")
+		target = server_structs.NewDiskTarget("")
 	} else {
 		target = server_structs.NewMemoryTarget()
 	}
 	if err := target.Init(); err != nil {
-		log.Fatal(err)
+		return err
 	}
-
-	// SSE client tracker
-	clients := &server_structs.SseClients{}
-
-	// On ctrl+C: notify browsers, clean up, exit
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-sigCh
-		clients.Notify("shutdown")
-		time.Sleep(100 * time.Millisecond) // let SSE flush
-		_ = target.Cleanup()
-		os.Exit(0)
-	}()
-
-	fi, err := os.Stat(path)
-	if err != nil {
-		_ = target.Cleanup()
-		log.Fatal(err)
+	defer func() { _ = target.Cleanup() }()
+	if dt, ok := target.(*server_structs.DiskTarget); ok {
+		log.Printf("Disk build directory: %s", dt.Root())
 	}
 
 	// Copy all source files into the build target
-	switch mode := fi.Mode(); {
-	case mode.IsDir():
-		if err := copyFSToTarget(path, target); err != nil {
-			_ = target.Cleanup()
-			log.Fatal(err)
+	var rootDir, singleFile string
+	if fi.IsDir() {
+		rootDir = absPath
+		if err := copyFSToTarget(absPath, target); err != nil {
+			return err
 		}
-	case mode.IsRegular():
-		if err := copyFileToTarget(path, filepath.Base(path), target); err != nil {
-			_ = target.Cleanup()
-			log.Fatal(err)
+	} else {
+		rootDir = filepath.Dir(absPath)
+		singleFile = absPath
+		if err := copyFileToTarget(absPath, filepath.Base(absPath), target); err != nil {
+			return err
 		}
 	}
 
-	// Convert all minml files to html files
+	// Convert all minml files to html/xml files
 	err = fs.WalkDir(target.FS(), ".", func(p string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -120,18 +115,71 @@ func Server(path string, port string, noOpen, diskBuild bool, extensions []strin
 		return convertFile(target, p, extensions)
 	})
 	if err != nil {
-		_ = target.Cleanup()
-		log.Fatal(err)
+		return err
 	}
+
+	watcher, err := newWatcher(rootDir, singleFile == "")
+	if err != nil {
+		return err
+	}
+	defer watcher.Close()
 
 	events := make(chan fsnotify.Event)
-	watchPath := path
-	if !fi.IsDir() {
-		watchPath = filepath.Dir(path)
-	}
-	go watchDir(watchPath, events)
+	go watchEvents(watcher, singleFile == "", events)
 
-	// Set up HTTP routes
+	// SSE client tracker
+	clients := &server_structs.SseClients{}
+
+	// On ctrl+C / SIGTERM: notify browsers, clean up, exit
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+
+	handler := newServerHandler(target, clients)
+	srvErrCh := make(chan error, 1)
+
+	log.Printf("Serving on http://localhost:%s", port)
+	go func() {
+		srvErrCh <- http.ListenAndServe(":"+port, handler)
+	}()
+
+	// Auto open the link in the browser
+	if !noOpen {
+		openBrowser("http://localhost:" + port)
+	}
+
+	// Debounce: collect events for 100ms before acting.
+	// Deduplicates rapid-fire events from editors.
+	debounce := time.NewTimer(0)
+	<-debounce.C // drain initial fire
+	defer debounce.Stop()
+
+	pending := make(map[string]fsnotify.Op)
+	for {
+		select {
+		case <-sigCh:
+			clients.Notify("shutdown")
+			time.Sleep(100 * time.Millisecond) // let SSE flush
+			return nil
+		case err := <-srvErrCh:
+			return err
+		case ev, ok := <-events:
+			if !ok {
+				return nil
+			}
+			pending[ev.Name] = ev.Op
+			debounce.Reset(100 * time.Millisecond)
+		case <-debounce.C:
+			if handleWatchBatch(pending, rootDir, singleFile, target, extensions) {
+				clients.Notify("reload")
+			}
+			pending = make(map[string]fsnotify.Op)
+		}
+	}
+}
+
+// newServerHandler builds the HTTP handler serving converted files and SSE reload events.
+func newServerHandler(target server_structs.BuildTarget, clients *server_structs.SseClients) http.Handler {
 	mux := http.NewServeMux()
 
 	// SSE endpoint for live reload
@@ -163,59 +211,70 @@ func Server(path string, port string, noOpen, diskBuild bool, extensions []strin
 	// File server for everything else
 	mux.Handle("/", http.FileServer(http.FS(target.FS())))
 
-	// Start HTTP server with request logging
-	log.Printf("Serving on http://localhost:%s", port)
-	go func() {
-		if err := http.ListenAndServe(":"+port, &server_structs.LoggingHandler{Handler: mux}); err != nil {
-			log.Fatal(err)
-		}
-	}()
+	return &server_structs.LoggingHandler{Handler: mux}
+}
 
-	// Auto open the link in the browser
-	if !noOpen {
-		openBrowser("http://localhost:" + port)
+// resolveRelPath maps an observed filesystem path to its slash-separated target
+// path. In single-file mode (singleFile != ""), events for any other path are ignored.
+func resolveRelPath(file, rootDir, singleFile string) (string, bool) {
+	cleanFile := filepath.Clean(file)
+	if singleFile != "" {
+		if cleanFile != filepath.Clean(singleFile) {
+			return "", false
+		}
+		return filepath.Base(cleanFile), true
 	}
 
-	// Debounce: collect events for 100ms before acting.
-	// Deduplicates rapid-fire events from editors.
-	debounce := time.NewTimer(0)
-	<-debounce.C // drain initial fire
-
-	pending := make(map[string]fsnotify.Op)
-	for {
-		select {
-		case ev := <-events:
-			pending[ev.Name] = ev.Op
-			debounce.Reset(100 * time.Millisecond)
-		case <-debounce.C:
-			rebuilt := false
-			for file, op := range pending {
-				relPath := filepath.Base(file)
-				if op&(fsnotify.Remove|fsnotify.Rename) != 0 {
-					base := relPath[:len(relPath)-len(filepath.Ext(relPath))]
-					_ = target.RemoveFile(relPath)
-					_ = target.RemoveFile(base + ".html")
-					_ = target.RemoveFile(base + ".xml")
-					log.Printf("Removed: %s", relPath)
-					rebuilt = true
-					continue
-				}
-				log.Printf("Rebuilt: %s", relPath)
-				if err := copyFileToTarget(file, relPath, target); err != nil {
-					log.Println(err)
-					continue
-				}
-				if err := convertFile(target, relPath, extensions); err != nil {
-					log.Println(err)
-				}
-				rebuilt = true
-			}
-			pending = make(map[string]fsnotify.Op)
-			if rebuilt {
-				clients.Notify("reload")
-			}
-		}
+	rel, err := filepath.Rel(filepath.Clean(rootDir), cleanFile)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
 	}
+	return filepath.ToSlash(rel), true
+}
+
+// handleWatchBatch applies a debounced batch of filesystem events to target.
+// It reports whether any target files changed.
+func handleWatchBatch(pending map[string]fsnotify.Op, rootDir, singleFile string, target server_structs.BuildTarget, extensions []string) bool {
+	rebuilt := false
+	for file, op := range pending {
+		relPath, ok := resolveRelPath(file, rootDir, singleFile)
+		if !ok {
+			continue
+		}
+
+		info, statErr := os.Stat(file)
+		if op&(fsnotify.Remove|fsnotify.Rename) != 0 && os.IsNotExist(statErr) {
+			_ = target.RemoveFile(relPath)
+			if isMinml, ext := minml.IsMinmlFile(relPath, extensions); isMinml {
+				base := relPath[:len(relPath)-len(ext)]
+				_ = target.RemoveFile(base + "html")
+				_ = target.RemoveFile(base + "xml")
+			}
+			log.Printf("Removed: %s", relPath)
+			rebuilt = true
+			continue
+		}
+		if statErr != nil {
+			if !os.IsNotExist(statErr) {
+				log.Println(statErr)
+			}
+			continue
+		}
+		if info.IsDir() {
+			continue
+		}
+
+		if err := copyFileToTarget(file, relPath, target); err != nil {
+			log.Println(err)
+			continue
+		}
+		if err := convertFile(target, relPath, extensions); err != nil {
+			log.Println(err)
+		}
+		log.Printf("Rebuilt: %s", relPath)
+		rebuilt = true
+	}
+	return rebuilt
 }
 
 // convertFile reads a file from the BuildTarget, converts it from MinML to
@@ -233,6 +292,7 @@ func convertFile(target server_structs.BuildTarget, relPath string, extensions [
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", relPath, err)
 	}
+	defer func() { _ = target.RemoveFile(relPath) }()
 
 	// Convert MinML to HTML or XML
 	out, err := minml.ConvertString(string(data))
@@ -252,9 +312,6 @@ func convertFile(target server_structs.BuildTarget, relPath string, extensions [
 	if err := target.WriteFile(outPath, []byte(out)); err != nil {
 		return fmt.Errorf("writing %s: %w", outPath, err)
 	}
-
-	// Remove the source file
-	_ = target.RemoveFile(relPath)
 	return nil
 }
 
@@ -278,28 +335,43 @@ func copyFileToTarget(srcPath, relPath string, target server_structs.BuildTarget
 	return target.WriteFile(relPath, data)
 }
 
-// watchDir recursively watches a directory for file changes and sends
-// events on the channel. Editor temp files are filtered out.
-// Handles atomic saves by re-watching after rename/create events.
-func watchDir(dir string, changed chan<- fsnotify.Event) {
+// newWatcher creates an fsnotify watcher for dir, optionally watching all
+// subdirectories recursively.
+func newWatcher(dir string, recursive bool) (*fsnotify.Watcher, error) {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
-	defer watcher.Close()
 
-	// Watch directory and all subdirectories
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	if !recursive {
+		if err := watcher.Add(dir); err != nil {
+			_ = watcher.Close()
+			return nil, err
+		}
+		return watcher, nil
+	}
+
+	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if err := watcher.Add(path); err != nil {
-				return err
-			}
+			return watcher.Add(path)
 		}
 		return nil
 	})
+	if err != nil {
+		_ = watcher.Close()
+		return nil, err
+	}
+	return watcher, nil
+}
+
+// watchEvents forwards relevant filesystem events from watcher to changed.
+// Editor temp files are filtered out. When recursive is true, newly created
+// subdirectories are added to watcher.
+func watchEvents(watcher *fsnotify.Watcher, recursive bool, changed chan<- fsnotify.Event) {
+	defer close(changed)
 
 	for {
 		select {
@@ -312,8 +384,8 @@ func watchDir(dir string, changed chan<- fsnotify.Event) {
 				if strings.HasSuffix(event.Name, "~") || strings.HasPrefix(filepath.Base(event.Name), ".") {
 					continue
 				}
-				// Watch newly created directories
-				if event.Op&fsnotify.Create != 0 {
+				// Watch newly created directories in directory mode
+				if recursive && event.Op&fsnotify.Create != 0 {
 					if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
 						_ = watcher.Add(event.Name)
 						continue

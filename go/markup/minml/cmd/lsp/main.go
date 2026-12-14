@@ -2,6 +2,8 @@ package main
 
 import (
 	"flag"
+	"io"
+	"os"
 
 	"github.com/dedis/matchertext/go/markup/minml/lsp"
 	"github.com/tliron/commonlog"
@@ -13,33 +15,56 @@ const (
 	verbosityDebug = 2
 )
 
-func main() {
-	addr := flag.String("addr", "", "TCP address to listen on instead of stdio (e.g. :2087)")
-	debug := flag.Bool("debug", false, "enable debug logging")
-	logPath := flag.String("log", "", "path to log file (default: stderr)")
+type lspConfig struct {
+	addr    string
+	debug   bool
+	logPath string
+	stdio   bool
+}
+
+func parseFlags(args []string, errOut io.Writer) (lspConfig, error) {
+	var cfg lspConfig
+	fs := flag.NewFlagSet("minml-lsp", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	fs.StringVar(&cfg.addr, "addr", "", "TCP address to listen on instead of stdio (e.g. :2087)")
+	fs.BoolVar(&cfg.debug, "debug", false, "enable debug logging")
+	fs.StringVar(&cfg.logPath, "log", "", "path to log file (default: stderr)")
 
 	// We define the -stdio flag for compatibility with clients that pass it,
 	// though the VS Code extension currently uses the presence of -addr
 	// to decide between TCP and Stdio transport.
-	_ = flag.Bool("stdio", true, "use stdio transport (default)")
+	fs.BoolVar(&cfg.stdio, "stdio", true, "use stdio transport (default)")
 
-	flag.Parse()
+	if err := fs.Parse(args); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}
+
+func main() {
+	cfg, err := parseFlags(os.Args[1:], os.Stderr)
+	if err != nil {
+		if err == flag.ErrHelp {
+			os.Exit(0)
+		}
+		os.Exit(2)
+	}
 
 	// Configure logging
 	verbosity := verbosityNone
-	if *debug {
+	if cfg.debug {
 		verbosity = verbosityDebug
 	}
 	var logFilePath *string
-	if *logPath != "" {
-		logFilePath = logPath
+	if cfg.logPath != "" {
+		logFilePath = &cfg.logPath
 	}
 	commonlog.Configure(verbosity, logFilePath)
 
-	s := lsp.NewServer(*debug)
+	s := lsp.NewServer(cfg.debug)
 
-	if *addr != "" {
-		s.Server.RunTCP(*addr)
+	if cfg.addr != "" {
+		s.Server.RunTCP(cfg.addr)
 	} else {
 		s.Server.RunStdio()
 	}
