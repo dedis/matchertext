@@ -7,6 +7,7 @@ require (
 	github.com/spf13/afero v1.15.0
 	github.com/tliron/commonlog v0.2.8
 	github.com/tliron/glsp v0.2.2
+	github.com/yuin/goldmark v1.8.7
 	golang.org/x/net v0.53.0
 )
 
