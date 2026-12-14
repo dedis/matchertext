@@ -240,19 +240,27 @@ static bool IsStringToken(const clang::Token &tok) {
          tok.is(clang::tok::utf32_string_literal);
 }
 
-// Returns the source-form body of one string token.
-// Normal strings keep escapes as written.
+static bool IsCharToken(const clang::Token &tok) {
+  return tok.is(clang::tok::char_constant) ||
+         tok.is(clang::tok::wide_char_constant) ||
+         tok.is(clang::tok::utf8_char_constant) ||
+         tok.is(clang::tok::utf16_char_constant) ||
+         tok.is(clang::tok::utf32_char_constant);
+}
+
+// Returns the source-form body of one string or character token, whose quote is
+// `delimiter`. Normal literals keep escapes as written.
 // Raw strings return verbatim raw body.
 // `isRaw` is set to true iff the token is a raw string literal (R"delim(...)delim");
 // this lets callers count toothpicks per-segment without re-decoding raw bodies.
-static std::string ExtractLiteralBody(std::string_view spelling, bool &isRaw) {
+static std::string ExtractLiteralBody(std::string_view spelling, bool &isRaw, const char delimiter) {
   isRaw = false;
-  const size_t quote = spelling.find('"');
+  const size_t quote = spelling.find(delimiter);
   if (quote == std::string_view::npos)
     return {};
 
-  if (const bool raw = quote > 0 && spelling[quote - 1] == 'R'; !raw) {
-    const size_t end = spelling.rfind('"');
+  if (const bool raw = delimiter == '"' && quote > 0 && spelling[quote - 1] == 'R'; !raw) {
+    const size_t end = spelling.rfind(delimiter);
     if (end == std::string_view::npos || end <= quote)
       return {};
     return std::string(spelling.substr(quote + 1, end - quote - 1));
@@ -342,6 +350,8 @@ uint64_t Parser::CountRawStringToothpicks(const std::string_view body, RawLitera
     literal->content.append(counter.Content());
     literal->holdable = literal->holdable && counter.Holdable();
     literal->kept += counter.KeptToothpicks();
+    literal->escapeReadable += counter.EscapeRunCount(false);
+    literal->escapeStrict += counter.EscapeRunCount(true);
   }
   return count;
 }
@@ -414,8 +424,10 @@ bool Parser::ParseC_CPP(const std::string &path, const LanguageEnum language, Se
     if (tok.is(clang::tok::eof))
       break;
 
-    /// Handle string literal tokens.
-    if (IsStringToken(tok)) {
+    /// Handle string and character literal tokens. A character literal is a sample
+    /// like a string literal, but is never concatenated with its neighbours.
+    if (IsStringToken(tok) || IsCharToken(tok)) {
+      const bool character = IsCharToken(tok);
       std::string value;
       uint64_t convertedToothpicks = 0;
       RawLiteral literal; // the raw rewrite of the concatenated segments
@@ -429,7 +441,7 @@ bool Parser::ParseC_CPP(const std::string &path, const LanguageEnum language, Se
       do {
         const std::string spelling = clang::Lexer::getSpelling(current, srcMgr, langOpts);
         bool isRaw = false;
-        std::string body = ExtractLiteralBody(spelling, isRaw);
+        std::string body = ExtractLiteralBody(spelling, isRaw, character ? '\'' : '"');
 
         /// Toothpicks that survive rewriting this segment as a raw string literal,
         /// counted per-segment so adjacent normal+raw literals are each handled in
@@ -440,6 +452,8 @@ bool Parser::ParseC_CPP(const std::string &path, const LanguageEnum language, Se
           const auto backslashes = static_cast<uint64_t>(std::ranges::count(body, '\\'));
           convertedToothpicks += backslashes;
           literal.kept.raw += backslashes;
+          literal.escapeReadable += backslashes; // no escapes to rewrite
+          literal.escapeStrict += backslashes;
           literal.content += body;
         } else
           convertedToothpicks += CountRawStringToothpicks(body, &literal, IsWidePrefix(spelling));
@@ -447,7 +461,7 @@ bool Parser::ParseC_CPP(const std::string &path, const LanguageEnum language, Se
 
         value += body;
         lexer.LexFromRawLexer(current);
-      } while (IsStringToken(current));
+      } while (!character && IsStringToken(current));
 
       tok = current;
       pending = true;
@@ -475,6 +489,8 @@ bool Parser::ParseC_CPP(const std::string &path, const LanguageEnum language, Se
         {"keptUnwritable", Serde::JSON(static_cast<double>(literal.kept.unwritable))},
         {"keptControl", Serde::JSON(static_cast<double>(literal.kept.control))},
         {"notMatchertext", Serde::JSON(notMatchertext ? 1.0 : 0.0)},
+        {"escapeReadable", Serde::JSON(static_cast<double>(literal.escapeReadable))},
+        {"escapeStrict", Serde::JSON(static_cast<double>(literal.escapeStrict))},
         {"begin", Serde::JSON(static_cast<double>(begin))},
         {"end", Serde::JSON(static_cast<double>(end))}
       }));
@@ -528,6 +544,8 @@ void Parser::GatherStatistics(
       hints.kept = {number("keptRaw"), number("keptUnknownEscape"), number("keptInterpolation"),
                     number("keptBackslash"), number("keptUnwritable"), number("keptControl")};
       hints.notMatchertext = number("notMatchertext") != 0;
+      hints.escapeReadable = number("escapeReadable");
+      hints.escapeStrict = number("escapeStrict");
       const SampleOutcome outcome = process(
         std::move(value), STRING_STATS, STRING_NESTED_STATS, &STRING_LANG_STATS, false, path,
         inputPath.empty() ? std::string_view(path) : inputPath,
@@ -696,6 +714,11 @@ Parser::SampleOutcome Parser::process(
   /// their own mode rather than re-decoding the concatenated body.
   const bool compliantStringLiteral = langStats != nullptr && unmatched == 0;
   const uint64_t convertedToothpicks = compliantStringLiteral ? hint.converted : toothpicks;
+  /// Toothpicks left if every string literal, compliant or not, stays conventional
+  /// and its greedy runs of escapes become \[m] matchertext escapes (hint.escape*,
+  /// computed at extraction time); comments are counted unchanged.
+  const uint64_t escapeReadable = langStats != nullptr ? hint.escapeReadable : toothpicks;
+  const uint64_t escapeStrict = langStats != nullptr ? hint.escapeStrict : toothpicks;
 
   /// Binary data is out of matchertext's scope (see InMatchertextScope): it counts
   /// toward the sample, character, toothpick and language stats only.
@@ -768,6 +791,8 @@ Parser::SampleOutcome Parser::process(
       AtomicAdd(s.withToothpicksConverted, 1.0);
     AtomicAdd(s.toothpicksConverted, static_cast<double>(convertedToothpicks));
     AtomicMax(s.toothpicksConvertedMax, static_cast<double>(convertedToothpicks));
+    AtomicAdd(s.toothpicksEscapeReadable, static_cast<double>(escapeReadable));
+    AtomicAdd(s.toothpicksEscapeStrict, static_cast<double>(escapeStrict));
 
     /// Per-sample reduction (%), accumulated so DeriveStats can report the mean
     /// of per-sample reductions rather than a value algebraically identical to

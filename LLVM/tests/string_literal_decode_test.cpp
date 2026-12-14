@@ -75,6 +75,21 @@ void ExpectKept(const std::string_view label, const std::string_view body, const
             << " raw=" << k.raw << " unknown=" << k.unknownEscape << " backslash=" << k.backslash
             << " unwritable=" << k.unwritable << " control=" << k.control << '\n';
 }
+
+// Expects the toothpicks left when the greedy run of escapes of a narrow C literal
+// becomes a \[m] matchertext escape, under the readability and strict policies.
+void ExpectEscapeRuns(const std::string_view label, const std::string_view body, const uint64_t readable,
+                      const uint64_t strict) {
+  ++checks;
+  Parser::RawLiteral literal;
+  Parser::CountRawStringToothpicks(body, &literal);
+  if (literal.escapeReadable == readable && literal.escapeStrict == strict)
+    return;
+  ++failures;
+  std::cerr << "string_literal_decode_test FAILED: " << label << " | body=<" << body << "> readable="
+            << literal.escapeReadable << " strict=" << literal.escapeStrict << " expected " << readable << ' '
+            << strict << '\n';
+}
 } // namespace
 
 int main() {
@@ -102,6 +117,21 @@ int main() {
                 << " raw=" << k.raw << " unknown=" << k.unknownEscape << '\n';
     }
   }
+
+  // --- \[m] escape runs: one run from the first escape to the last ---
+  ExpectEscapeRuns("one run over four quotes",
+                   R"(This \" is \" my \" languages via the tree-sitter path. \" string)", 1, 1);
+  ExpectEscapeRuns("control character: raw when readable, splits when strict",
+                   R"(say \"hi\"\a and \"bye\")", 1, 3);
+  ExpectEscapeRuns("control characters only", R"(\a\a)", 1, 2);
+  ExpectEscapeRuns("one escape saves nothing", R"(a\nb)", 1, 1);
+  ExpectEscapeRuns("two escapes save one", R"(\"x\")", 1, 1);
+  ExpectEscapeRuns("run that is not matchertext stays", R"(\x5B\")", 2, 2);
+  ExpectEscapeRuns("encoded matchers that match", R"(\x5B\x5D)", 1, 1);
+  ExpectEscapeRuns("decoded backslashes stay in m", R"(C:\\dir\\sub)", 3, 3);
+  ExpectEscapeRuns("byte that is not UTF-8 splits the run", R"(\"a\"\xe9\"b\")", 3, 3);
+  ExpectEscapeRuns("non-compliant literal: only the run must be matchertext", R"((\"x\")", 1, 1);
+  ExpectEscapeRuns("no escapes", R"(plain (text)", 0, 0);
 
   // --- Escapes the rewrite removes ---
   Expect("plain text, no escapes", R"(plain text, no escapes here)", 0);

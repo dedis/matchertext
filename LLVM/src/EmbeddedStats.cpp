@@ -41,6 +41,10 @@ void EmbeddedStats::DeriveStats() {
   toothpicksConvertedAvg.store(tpcAvg, std::memory_order_relaxed);
   toothpicksConvertedAvgWith.store(wnc2 > 0.0 ? tpc / wnc2 : 0.0, std::memory_order_relaxed);
   toothpicksReductionTotal.store(stp > 0.0 ? 100.0 * (stp - tpc) / stp : 0.0, std::memory_order_relaxed);
+  const double ter = toothpicksEscapeReadable.load(std::memory_order_relaxed);
+  const double tes = toothpicksEscapeStrict.load(std::memory_order_relaxed);
+  toothpicksEscapeReductionReadable.store(stp > 0.0 ? 100.0 * (stp - ter) / stp : 0.0, std::memory_order_relaxed);
+  toothpicksEscapeReductionStrict.store(stp > 0.0 ? 100.0 * (stp - tes) / stp : 0.0, std::memory_order_relaxed);
   // Mean of per-sample reductions. Aggregating per-sample percentages this way is
   // genuinely distinct from the aggregate total: (tp-tpc)/tp weights each sample by
   // its toothpick count, whereas this weights every sample equally.

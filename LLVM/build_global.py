@@ -92,7 +92,9 @@ S_SUM = {"Sample Size", "With Toothpicks", "Total Toothpicks", "With Non-Complia
          "Sum Of Per-Sample Valid Max Depth", "Raw Character Count",
          "In-Scope Samples", "In-Scope Toothpicks", "In-Scope With Toothpicks",
          "Compliant With Toothpicks", "Cleared With Toothpicks", "Raw-Form Holdable With Toothpicks",
-         "Matchertext-Only With Toothpicks", "Sum Of Per-Sample Toothpick Reduction (%)"}
+         "Matchertext-Only With Toothpicks", "Sum Of Per-Sample Toothpick Reduction (%)",
+         "Total Toothpicks (Matchertext Escapes, Readability)",
+         "Total Toothpicks (Matchertext Escapes, Strict)"}
 KEPT = ("Kept Toothpicks: Non-Compliant", "Kept Toothpicks: Not Matchertext Decoded",
         "Kept Toothpicks: Already Raw", "Kept Toothpicks: Unknown Escape",
         "Kept Toothpicks: Interpolation", "Kept Toothpicks: Escaped Backslash", "Kept Toothpicks: Not Writable Raw",
@@ -106,7 +108,14 @@ S_DERIVED = {"Average Toothpicks", "Average With Toothpicks",
              "Average Toothpicks (Converted)", "Average With Toothpicks (Converted)",
              "Toothpick Reduction Total (%)", "Toothpick Reduction Average (%)",
              "Toothpick Reduction Maximum (%)", "Avg Per-Sample Raw Max Depth",
-             "Avg Per-Sample Valid Max Depth", "Toothpick Reduction Average With Toothpicks (%)"}
+             "Avg Per-Sample Valid Max Depth", "Toothpick Reduction Average With Toothpicks (%)",
+             "Toothpick Reduction Matchertext Escapes, Readability (%)",
+             "Toothpick Reduction Matchertext Escapes, Strict (%)"}
+# Reduction with \[m] matchertext escapes -> its total, absent from results before the experiment.
+ESCAPE_REDUCTIONS = {
+    "Toothpick Reduction Matchertext Escapes, Readability (%)": "Total Toothpicks (Matchertext Escapes, Readability)",
+    "Toothpick Reduction Matchertext Escapes, Strict (%)": "Total Toothpicks (Matchertext Escapes, Strict)",
+}
 
 def build_simple(fname, sum_set, max_set, derived_fn, derived_names):
     """For strings.md / files.md: keep descriptions + Data header from ref, regenerate rows."""
@@ -180,6 +189,9 @@ def s_derived(m, c, a):
         return div(avg - avgc, avg) * 100
     if m == "Toothpick Reduction Average With Toothpicks (%)":
         return div(g("Sum Of Per-Sample Toothpick Reduction (%)"), g("In-Scope With Toothpicks"))
+    if m in ESCAPE_REDUCTIONS:
+        total = ESCAPE_REDUCTIONS[m]
+        return div(tp - g(total), tp) * 100 if total in a else 0.0
     if m == "Toothpick Reduction Maximum (%)":
         return div(tp_max - g("Maximum Toothpicks (Converted)"), tp_max) * 100
     if m == "Avg Per-Sample Raw Max Depth":  return div(g("Sum Of Per-Sample Raw Max Depth"), n)
@@ -501,7 +513,7 @@ out = ["# Whole-File Compliance", note,
        "<!-- Fragments: all string literals and comments of the file are compliant; this is the "
        "file compliance of files.md. Whole file: the file's entire source text is matchertext, "
        "string literals of binary data (out of matchertext's scope, like in the fragments) blanked "
-       "out. Character literals are not fragments, so they count only in the whole-file check. "
+       "out. Character literals are fragments, like string literals. "
        "Fragment-free files have no string literal and no comment, so their fragments are "
        "compliant by default. -->"]
 

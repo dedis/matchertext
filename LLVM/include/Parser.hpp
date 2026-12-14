@@ -67,6 +67,9 @@ class Parser final {
      *     translation rules:
      *       "hello" "world" → "helloworld"
      *
+     *   - All C/C++ character literal tokens, as string samples of their own:
+     *       'a'  L'a'  u8'a'  u'a'  U'a'
+     *
      *   - All comment tokens:
      *       // single-line comments
      *       /\* block comments *\/
@@ -115,6 +118,8 @@ class Parser final {
       bool control = false;    // the content holds a control character
       RawRewrite::Kept kept;   // the converted toothpicks, by cause
       bool notMatchertext = false; // decoded, the content is not matchertext
+      /// Toothpicks left with \[m] escape runs: readability and strict policies.
+      uint64_t escapeReadable = 0, escapeStrict = 0;
     };
 
     /// Why the toothpicks of an in-scope string literal survive its rewrite.
@@ -177,6 +182,9 @@ class Parser final {
       std::string content;  // the raw literal's content
       bool holdable = true; // every escape decodes to characters a raw literal can hold
       RawRewrite::Kept kept; // the toothpicks the rewrite keeps, by cause
+      /// Toothpicks left with \[m] escape runs (RawRewrite::Counter::EscapeRunCount),
+      /// per segment: readability and strict policies.
+      uint64_t escapeReadable = 0, escapeStrict = 0;
     };
 
     /// Toothpicks left after rewriting a C/C++ literal body as a raw literal. If given,

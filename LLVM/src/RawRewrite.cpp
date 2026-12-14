@@ -138,6 +138,7 @@ namespace {
 namespace RawRewrite {
   void Counter::Reset(const Dialect &next) {
     dialect = next;
+    items.clear();
     bytes.clear();
     owner.clear();
     survives.clear();
@@ -185,8 +186,15 @@ namespace RawRewrite {
     if (text.empty())
       return; // callers pass the empty run between adjacent escapes
     flushPending();
+    const size_t begin = bytes.size();
     for (const char c: text)
       push(static_cast<uint8_t>(c), kLiteral);
+    items.push_back({begin, bytes.size(), static_cast<uint64_t>(std::ranges::count(text, '\\')), kLiteral});
+  }
+
+  void Counter::Break() {
+    flushPending();
+    items.push_back({bytes.size(), bytes.size(), 0, kBreak});
   }
 
   bool Counter::decodeEncoding(const std::string_view rest, const int32_t id, const int32_t high, bool &paired) {
@@ -285,6 +293,7 @@ namespace RawRewrite {
   void Counter::Escape(const std::string_view text) {
     const auto id = static_cast<int32_t>(survives.size());
     survives.push_back(0);
+    const size_t begin = bytes.size();
     const int32_t high = pendingHigh;
     pendingHigh = -1;
     bool paired = false;
@@ -307,6 +316,7 @@ namespace RawRewrite {
 
     if (high >= 0 && !paired)
       survives[static_cast<size_t>(high)] = 1;
+    items.push_back({begin, bytes.size(), static_cast<uint64_t>(std::ranges::count(text, '\\')), id});
   }
 
   uint64_t Counter::Count() {
@@ -348,6 +358,48 @@ namespace RawRewrite {
 
   bool Counter::Holdable() const {
     return std::ranges::find(survives, 1) == survives.end();
+  }
+
+  uint64_t Counter::EscapeRunCount(const bool strict) const {
+    const std::string_view decoded(bytes);
+    // A hole, or an escape that m cannot hold, ends a run and stays as written.
+    const auto splits = [&](const Item &item) {
+      if (item.id == kBreak)
+        return true;
+      if (item.id < 0)
+        return false;
+      const uint8_t code = survives[static_cast<size_t>(item.id)];
+      return code == 1 || (strict && (code == 3 || HasControl(decoded.substr(item.begin, item.end - item.begin))));
+    };
+
+    uint64_t count = 0;
+    for (size_t i = 0; i < items.size();) {
+      // The segment [i, j) holds no splitting item; its run spans its first escape to its last.
+      size_t j = i, first = items.size(), last = items.size();
+      uint64_t segment = 0;
+      for (; j < items.size() && !splits(items[j]); ++j) {
+        segment += items[j].backslashes;
+        if (items[j].id >= 0) {
+          first = std::min(first, j);
+          last = j;
+        }
+      }
+      if (first < j) {
+        uint64_t run = 0;
+        for (size_t k = first; k <= last; ++k)
+          run += items[k].backslashes;
+        const std::string_view m = decoded.substr(items[first].begin, items[last].end - items[first].begin);
+        // \[ costs one toothpick; every backslash of m is one more.
+        if (const uint64_t cost = 1 + static_cast<uint64_t>(std::ranges::count(m, '\\'));
+            cost < run && AnalyzeMatcherText(m, false).unmatched == 0)
+          segment -= run - cost;
+      }
+      count += segment;
+      if (j < items.size())
+        count += items[j].backslashes;
+      i = j + 1;
+    }
+    return count;
   }
 
   bool HasControl(const std::string_view content) {
