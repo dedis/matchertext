@@ -1,9 +1,5 @@
 # Current TODOs
 
-- [ ] Test round trips for spec issues based on semantics/standard version
-  - [ ] SVG ↔ MinML
-  - [ ] XML ↔ MinML
-  - [ ] Multiple Markdown Versions ↔ MinML
 - [ ] MinML has no spec or principles
   - [ ] raison d'être: stable markdown + smaller (~20%)
   - [ ] stay close to xml/html or diverge from those standards
