@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+  <id>tag:github.com,2008:https://github.com/golang/go/releases</id>
+  <link type="text/html" rel="alternate" href="https://github.com/golang/go/releases"/>
+  <link type="application/atom+xml" rel="self" href="https://github.com/golang/go/releases.atom"/>
+  <title>Release notes from go</title>
+  <updated>2026-12-08T16:43:44Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Repository/23096959/go1.27.5</id>
+    <updated>2026-12-08T16:43:44Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/golang/go/releases/tag/go1.27.5"/>
+    <title>[release-branch.go1.27] go1.27.5</title>
+    <content type="html">&lt;p&gt;Change-Id: Ieabcbbfe761c68968dbd5470fdc45dc8f5b109be&lt;br&gt;
+Reviewed-on: &lt;a href=&quot;https://go-review.googlesource.com/c/go/+/870431&quot; rel=&quot;nofollow&quot;&gt;https://go-review.googlesource.com/c/go/+/870431&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Michael Pratt &lt;a href=&quot;mailto:mpratt@google.com&quot;&gt;mpratt@google.com&lt;/a&gt;&lt;br&gt;
+Auto-Submit: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+TryBot-Bypass: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Reviewed-by: David Chase &lt;a href=&quot;mailto:drchase@google.com&quot;&gt;drchase@google.com&lt;/a&gt;&lt;/p&gt;</content>
+    <author>
+      <name>gopherbot</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/8566911?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/23096959/go1.26.12</id>
+    <updated>2026-12-08T16:43:40Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/golang/go/releases/tag/go1.26.12"/>
+    <title>[release-branch.go1.26] go1.26.12</title>
+    <content type="html">&lt;p&gt;Change-Id: I7d668b51635056a8fe43b068aa42900bbe464b1f&lt;br&gt;
+Reviewed-on: &lt;a href=&quot;https://go-review.googlesource.com/c/go/+/870430&quot; rel=&quot;nofollow&quot;&gt;https://go-review.googlesource.com/c/go/+/870430&lt;/a&gt;&lt;br&gt;
+TryBot-Bypass: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Michael Pratt &lt;a href=&quot;mailto:mpratt@google.com&quot;&gt;mpratt@google.com&lt;/a&gt;&lt;br&gt;
+Reviewed-by: David Chase &lt;a href=&quot;mailto:drchase@google.com&quot;&gt;drchase@google.com&lt;/a&gt;&lt;br&gt;
+Auto-Submit: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;/p&gt;</content>
+    <author>
+      <name>gopherbot</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/8566911?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/23096959/go1.27.4</id>
+    <updated>2026-11-10T16:47:23Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/golang/go/releases/tag/go1.27.4"/>
+    <title>[release-branch.go1.27] go1.27.4</title>
+    <content type="html">&lt;p&gt;Change-Id: Ida742520c659821a11ea3ede01983feb265dec69&lt;br&gt;
+Reviewed-on: &lt;a href=&quot;https://go-review.googlesource.com/c/go/+/861709&quot; rel=&quot;nofollow&quot;&gt;https://go-review.googlesource.com/c/go/+/861709&lt;/a&gt;&lt;br&gt;
+Auto-Submit: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Cherry Mui &lt;a href=&quot;mailto:cherryyz@google.com&quot;&gt;cherryyz@google.com&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Dmitri Shuralyov &lt;a href=&quot;mailto:dmitshur@google.com&quot;&gt;dmitshur@google.com&lt;/a&gt;&lt;br&gt;
+TryBot-Bypass: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;/p&gt;</content>
+    <author>
+      <name>gopherbot</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/8566911?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/23096959/go1.26.11</id>
+    <updated>2026-11-10T16:47:16Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/golang/go/releases/tag/go1.26.11"/>
+    <title>[release-branch.go1.26] go1.26.11</title>
+    <content type="html">&lt;p&gt;Change-Id: I3107dafa25ba509879475843bd2ce7286dc16ab9&lt;br&gt;
+Reviewed-on: &lt;a href=&quot;https://go-review.googlesource.com/c/go/+/861708&quot; rel=&quot;nofollow&quot;&gt;https://go-review.googlesource.com/c/go/+/861708&lt;/a&gt;&lt;br&gt;
+Auto-Submit: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Cherry Mui &lt;a href=&quot;mailto:cherryyz@google.com&quot;&gt;cherryyz@google.com&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Dmitri Shuralyov &lt;a href=&quot;mailto:dmitshur@google.com&quot;&gt;dmitshur@google.com&lt;/a&gt;&lt;br&gt;
+TryBot-Bypass: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;/p&gt;</content>
+    <author>
+      <name>gopherbot</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/8566911?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/23096959/go1.27.3</id>
+    <updated>2026-10-20T01:26:06Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/golang/go/releases/tag/go1.27.3"/>
+    <title>[release-branch.go1.27] go1.27.3</title>
+    <content type="html">&lt;p&gt;Change-Id: Icf51c3e5809b43e3137f6e269b1196ec9f74626e&lt;br&gt;
+Reviewed-on: &lt;a href=&quot;https://go-review.googlesource.com/c/go/+/851146&quot; rel=&quot;nofollow&quot;&gt;https://go-review.googlesource.com/c/go/+/851146&lt;/a&gt;&lt;br&gt;
+TryBot-Bypass: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Dmitri Shuralyov &lt;a href=&quot;mailto:dmitshur@google.com&quot;&gt;dmitshur@google.com&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Carlos Amedee &lt;a href=&quot;mailto:carlos@golang.org&quot;&gt;carlos@golang.org&lt;/a&gt;&lt;br&gt;
+Auto-Submit: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;/p&gt;</content>
+    <author>
+      <name>gopherbot</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/8566911?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/23096959/go1.26.10</id>
+    <updated>2026-10-20T01:26:11Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/golang/go/releases/tag/go1.26.10"/>
+    <title>[release-branch.go1.26] go1.26.10</title>
+    <content type="html">&lt;p&gt;Change-Id: I1c15150b8e64627cc3fdf015b599258ab4753fa0&lt;br&gt;
+Reviewed-on: &lt;a href=&quot;https://go-review.googlesource.com/c/go/+/851205&quot; rel=&quot;nofollow&quot;&gt;https://go-review.googlesource.com/c/go/+/851205&lt;/a&gt;&lt;br&gt;
+Auto-Submit: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Carlos Amedee &lt;a href=&quot;mailto:carlos@golang.org&quot;&gt;carlos@golang.org&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Dmitri Shuralyov &lt;a href=&quot;mailto:dmitshur@google.com&quot;&gt;dmitshur@google.com&lt;/a&gt;&lt;br&gt;
+TryBot-Bypass: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;/p&gt;</content>
+    <author>
+      <name>gopherbot</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/8566911?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/23096959/go1.27.2</id>
+    <updated>2026-10-08T15:36:10Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/golang/go/releases/tag/go1.27.2"/>
+    <title>[release-branch.go1.27] go1.27.2</title>
+    <content type="html">&lt;p&gt;Change-Id: Ic0b65cb1b99dfa414ec1c8b11360114db21b7530&lt;br&gt;
+Reviewed-on: &lt;a href=&quot;https://go-review.googlesource.com/c/go/+/846986&quot; rel=&quot;nofollow&quot;&gt;https://go-review.googlesource.com/c/go/+/846986&lt;/a&gt;&lt;br&gt;
+Auto-Submit: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+TryBot-Bypass: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Dmitri Shuralyov &lt;a href=&quot;mailto:dmitshur@google.com&quot;&gt;dmitshur@google.com&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Michael Pratt &lt;a href=&quot;mailto:mpratt@google.com&quot;&gt;mpratt@google.com&lt;/a&gt;&lt;/p&gt;</content>
+    <author>
+      <name>gopherbot</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/8566911?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/23096959/go1.26.9</id>
+    <updated>2026-10-08T15:36:16Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/golang/go/releases/tag/go1.26.9"/>
+    <title>[release-branch.go1.26] go1.26.9</title>
+    <content type="html">&lt;p&gt;Change-Id: Id12b30bb1c4f9e3e6a676fc04faf88dfd6d81021&lt;br&gt;
+Reviewed-on: &lt;a href=&quot;https://go-review.googlesource.com/c/go/+/847127&quot; rel=&quot;nofollow&quot;&gt;https://go-review.googlesource.com/c/go/+/847127&lt;/a&gt;&lt;br&gt;
+Auto-Submit: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Michael Pratt &lt;a href=&quot;mailto:mpratt@google.com&quot;&gt;mpratt@google.com&lt;/a&gt;&lt;br&gt;
+TryBot-Bypass: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Dmitri Shuralyov &lt;a href=&quot;mailto:dmitshur@google.com&quot;&gt;dmitshur@google.com&lt;/a&gt;&lt;/p&gt;</content>
+    <author>
+      <name>gopherbot</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/8566911?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/23096959/go1.27.1</id>
+    <updated>2026-09-01T19:52:53Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/golang/go/releases/tag/go1.27.1"/>
+    <title>[release-branch.go1.27] go1.27.1</title>
+    <content type="html">&lt;p&gt;Change-Id: I14348d1dc655281274a8731f077ae62725175397&lt;br&gt;
+Reviewed-on: &lt;a href=&quot;https://go-review.googlesource.com/c/go/+/825985&quot; rel=&quot;nofollow&quot;&gt;https://go-review.googlesource.com/c/go/+/825985&lt;/a&gt;&lt;br&gt;
+Reviewed-by: David Chase &lt;a href=&quot;mailto:drchase@google.com&quot;&gt;drchase@google.com&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Michael Pratt &lt;a href=&quot;mailto:mpratt@google.com&quot;&gt;mpratt@google.com&lt;/a&gt;&lt;br&gt;
+TryBot-Bypass: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Auto-Submit: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;/p&gt;</content>
+    <author>
+      <name>gopherbot</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/8566911?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/23096959/go1.26.8</id>
+    <updated>2026-09-01T19:56:19Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/golang/go/releases/tag/go1.26.8"/>
+    <title>[release-branch.go1.26] go1.26.8</title>
+    <content type="html">&lt;p&gt;Change-Id: Id4a4603dc387badef0164e9463093ccd636b67ac&lt;br&gt;
+Reviewed-on: &lt;a href=&quot;https://go-review.googlesource.com/c/go/+/825885&quot; rel=&quot;nofollow&quot;&gt;https://go-review.googlesource.com/c/go/+/825885&lt;/a&gt;&lt;br&gt;
+Reviewed-by: David Chase &lt;a href=&quot;mailto:drchase@google.com&quot;&gt;drchase@google.com&lt;/a&gt;&lt;br&gt;
+TryBot-Bypass: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Auto-Submit: Gopher Robot &lt;a href=&quot;mailto:gobot@golang.org&quot;&gt;gobot@golang.org&lt;/a&gt;&lt;br&gt;
+Reviewed-by: Michael Pratt &lt;a href=&quot;mailto:mpratt@google.com&quot;&gt;mpratt@google.com&lt;/a&gt;&lt;/p&gt;</content>
+    <author>
+      <name>gopherbot</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/8566911?s=60&amp;v=4"/>
+  </entry>
+</feed>
