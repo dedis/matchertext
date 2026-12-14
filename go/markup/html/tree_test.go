@@ -114,6 +114,22 @@ var encTests = []encTest{
 	et("<math><annotation-xml><svg><style>a &gt; b</style><desc><style>a > b</style></desc></svg></annotation-xml></math>",
 		aElem("math", aElem("annotation-xml", aElem("svg",
 			aElem("style", aText("a > b")), aElem("desc", aElem("style", aText("a > b"))))))),
+
+	// Leading newline preservation in pre, textarea, listing (HTML5 §13.2.6.4.7)
+	et("<textarea>\n\nfoo\n</textarea>", aElem("textarea", aText("\nfoo\n"))),
+	et("<pre>\n\ncode</pre>", aElem("pre", aText("\ncode"))),
+	et("<pre>code</pre>", aElem("pre", aText("code"))),
+	et("<listing>\n\nline</listing>", aElem("listing", aText("\nline"))),
+
+	// Comments (WHATWG HTML §13.1.6: preserve "--", prevent "<!--", "-->", "--!>", leading ">"/"->", trailing "<!-")
+	et("<!---->", aComment("")),
+	et("<!-- >foo-->", aComment(">foo")),
+	et("<!-- ->foo-->", aComment("->foo")),
+	et("<!-- a -- b -->", aComment(" a -- b ")),
+	et("<!--a - ->b-->", aComment("a -->b")),
+	et("<!--a - -!>b-->", aComment("a --!>b")),
+	et("<!--a <! --b-->", aComment("a <!--b")),
+	et("<!--a <!- -->", aComment("a <!-")),
 }
 
 func TestEncoder(t *testing.T) {

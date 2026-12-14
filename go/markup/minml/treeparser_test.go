@@ -187,7 +187,7 @@ var decodeTests = []testCase{
 	tc("a <+[x]> b", aText("a"), aRawText("x"), aText("b")),
 
 	// Comments
-	{"-[]", []ast.Node{}},
+	tc("-[]", aComment("")),
 	tc("-[x]", aComment("x")),
 	tc(" <-[x]> ", aComment("x")),
 	tc("-[> abc <]", aComment("> abc <")),

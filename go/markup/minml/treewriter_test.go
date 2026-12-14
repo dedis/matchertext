@@ -92,6 +92,19 @@ var encTests = []encTest{
 	et(`x{y=[a[#92]c{}]}[]`, aElem("x", aAttr("y", aText(`a\c{}`)))),
 	et(`\o\o()`, aText(`\o(`)),
 	et(`\o <[lt]`, aText(`\o`), aRef("lt")),
+
+	// Space-sucker escaping ('> ' after sensitive matcher, ' <' before one, '[>]')
+	et(`p[[gt] foo]`, aElem("p", aText("> foo"))),
+	et(`p[foo [lt]]`, aElem("p", aText("foo <"))),
+	et(`p{a=[[gt] foo] b=[foo [lt]]}[]`, aElem("p", aAttr("a", aText("> foo")), aAttr("b", aText("foo <")))),
+	et(`[[gt]]`, aText("[>]")),
+	et(`[< <]`, aText("[<]")),
+
+	// Comments (empty and unmatched matchers)
+	et(`-[]`, aComment("")),
+	et(`-[ok (1)]`, aComment("ok (1)")),
+	et(`-[Build 43363\c()]`, aComment("Build 43363)")),
+	et(`-[open \o() and \o[]]`, aComment("open ( and [")),
 }
 
 func TestTreeWriter(t *testing.T) {
@@ -108,32 +121,105 @@ func TestTreeWriter(t *testing.T) {
 	}
 }
 
-// Text written by TreeWriter parses back to the same text.
+// Text, elements, attributes, and comments written by TreeWriter parse back identically.
 func TestTreeWriterRoundTrip(t *testing.T) {
-	alphabet := []string{"a", " ", "\\", "o", "c", "(", ")", "[", "]", "{", "}"}
+	alphabet := []string{"a", " ", "\t", "\n", "<", ">", "\\", "o", "c", "(", ")", "[", "]", "{", "}"}
 	rng := rand.New(rand.NewSource(1))
-	for n := 0; n < 20000; n++ {
+	for n := 0; n < 30000; n++ {
 		var b strings.Builder
-		for k := rng.Intn(12); k > 0; k-- {
+		for k := rng.Intn(14); k > 0; k-- {
 			b.WriteString(alphabet[rng.Intn(len(alphabet))])
 		}
 		in := b.String()
 
-		sb := &strings.Builder{}
-		if err := NewTreeWriter(sb).WriteAST([]ast.Node{aText(in)}); err != nil {
-			t.Fatalf("%q: %v", in, err)
+		// 1. Top-level text
+		checkRoundTripText(t, []ast.Node{aText(in)}, in)
+		// 2. Inside element content (exercises [> ... <] boundaries)
+		checkRoundTripElemText(t, in)
+		// 3. Inside attribute value (exercises a=[> ... <] boundaries)
+		checkRoundTripAttrText(t, in)
+		// 4. Inside comment (exercises unmatched matchers in -[...] when no literal \o()/\c[])
+		if !strings.Contains(in, `\o`) && !strings.Contains(in, `\c`) {
+			checkRoundTripComment(t, in)
 		}
-		ns, err := NewTreeParser(strings.NewReader(sb.String())).WithTransformer(EntityTransformer).ParseAST()
-		if err != nil {
-			t.Fatalf("%q written as %q: %v", in, sb.String(), err)
-		}
-		var out strings.Builder
-		for _, n := range ns {
-			out.WriteString(n.(ast.Text).Text())
-		}
-		if out.String() != in {
-			t.Fatalf("%q written as %q reads back as %q", in, sb.String(), out.String())
-		}
+	}
+}
+
+func checkRoundTripText(t *testing.T, nodes []ast.Node, want string) {
+	t.Helper()
+	sb := &strings.Builder{}
+	if err := NewTreeWriter(sb).WriteAST(nodes); err != nil {
+		t.Fatalf("%q: %v", want, err)
+	}
+	ns, err := NewTreeParser(strings.NewReader(sb.String())).WithTransformer(EntityTransformer).ParseAST()
+	if err != nil {
+		t.Fatalf("%q written as %q: %v", want, sb.String(), err)
+	}
+	var out strings.Builder
+	for _, n := range ns {
+		out.WriteString(n.(ast.Text).Text())
+	}
+	if out.String() != want {
+		t.Fatalf("text %q written as %q reads back as %q", want, sb.String(), out.String())
+	}
+}
+
+func checkRoundTripElemText(t *testing.T, want string) {
+	t.Helper()
+	sb := &strings.Builder{}
+	if err := NewTreeWriter(sb).WriteAST([]ast.Node{aElem("p", aText(want))}); err != nil {
+		t.Fatalf("elem %q: %v", want, err)
+	}
+	ns, err := NewTreeParser(strings.NewReader(sb.String())).WithTransformer(EntityTransformer).ParseAST()
+	if err != nil {
+		t.Fatalf("elem %q written as %q: %v", want, sb.String(), err)
+	}
+	if len(ns) != 1 {
+		t.Fatalf("elem %q written as %q parsed %d nodes", want, sb.String(), len(ns))
+	}
+	_, _, content := ns[0].(ast.Element).Element()
+	var out strings.Builder
+	for _, n := range content {
+		out.WriteString(n.(ast.Text).Text())
+	}
+	if out.String() != want {
+		t.Fatalf("elem %q written as %q reads back as %q", want, sb.String(), out.String())
+	}
+}
+
+func checkRoundTripAttrText(t *testing.T, want string) {
+	t.Helper()
+	sb := &strings.Builder{}
+	if err := NewTreeWriter(sb).WriteAST([]ast.Node{aElem("p", aAttr("a", aText(want)))}); err != nil {
+		t.Fatalf("attr %q: %v", want, err)
+	}
+	ns, err := NewTreeParser(strings.NewReader(sb.String())).WithTransformer(EntityTransformer).ParseAST()
+	if err != nil {
+		t.Fatalf("attr %q written as %q: %v", want, sb.String(), err)
+	}
+	_, attrs, _ := ns[0].(ast.Element).Element()
+	_, val := attrs[0].Attribute()
+	var out strings.Builder
+	for _, n := range val {
+		out.WriteString(n.(ast.Text).Text())
+	}
+	if out.String() != want {
+		t.Fatalf("attr %q written as %q reads back as %q", want, sb.String(), out.String())
+	}
+}
+
+func checkRoundTripComment(t *testing.T, want string) {
+	t.Helper()
+	sb := &strings.Builder{}
+	if err := NewTreeWriter(sb).WriteAST([]ast.Node{aComment(want)}); err != nil {
+		t.Fatalf("comment %q: %v", want, err)
+	}
+	ns, err := NewTreeParser(strings.NewReader(sb.String())).WithTransformer(EntityTransformer).ParseAST()
+	if err != nil {
+		t.Fatalf("comment %q written as %q: %v", want, sb.String(), err)
+	}
+	if len(ns) != 1 || ns[0].(ast.Comment).Comment() != want {
+		t.Fatalf("comment %q written as %q reads back as %v", want, sb.String(), ns)
 	}
 }
 

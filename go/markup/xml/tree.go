@@ -166,10 +166,10 @@ func (e *TreeWriter) element(name string, attr []ast.Attribute,
 		for _, n := range val {
 			switch n := n.(type) {
 			case ast.RawText:
-				err = e.text(n.Text(), n.IsRaw(), EscInQuot)
+				err = e.text(n.Text(), n.IsRaw(), EscXMLAttr)
 
 			case ast.Text:
-				err = e.text(n.Text(), false, EscInQuot)
+				err = e.text(n.Text(), false, EscXMLAttr)
 
 			case ast.Reference:
 				err = e.reference(n.Reference())
@@ -227,29 +227,27 @@ func (e *TreeWriter) comment(s string) error {
 		return err
 	}
 
-	// write the content text, watching for illegal -- sequences
+	// Write the comment text without illegal "--" sequences or a trailing "-"
+	// (XML 1.0 §2.5 forbids "--" anywhere and "-" immediately before "-->").
 	l := 0
-	for i := 0; i <= len(s)-2; {
+	for i := 0; i < len(s)-1; i++ {
 		if s[i] == '-' && s[i+1] == '-' {
-
-			// Write unescaped text up through the first dash
 			if _, err := e.w.WriteString(s[l : i+1]); err != nil {
 				return err
 			}
-
-			// Escape the disallowed second dash
-			if _, err := e.w.WriteString("&#45;"); err != nil {
+			if err := e.w.WriteByte(' '); err != nil {
 				return err
 			}
-
-			i += 2
-			l = i
-		} else {
-			i++
+			l = i + 1
 		}
 	}
 	if _, err := e.w.WriteString(s[l:]); err != nil {
 		return err
+	}
+	if len(s) > 0 && s[len(s)-1] == '-' {
+		if err := e.w.WriteByte(' '); err != nil {
+			return err
+		}
 	}
 
 	// close the comment

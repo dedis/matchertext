@@ -25,11 +25,11 @@ var kinds = map[string]lsp.Kind{
 }
 
 // treeMarks returns the constructs of a tree in document order, as the Go parser reports them:
-// the Go parser drops empty comments and raw text.
+// the Go parser drops empty raw text.
 func treeMarks(n *tree_sitter.Node, marks []lsp.Mark) []lsp.Mark {
 	if k, ok := kinds[n.Kind()]; ok {
 		start, end := int(n.StartByte()), int(n.EndByte())
-		if !((k == lsp.KindComment || k == lsp.KindRaw) && end-start == 3) {
+		if !(k == lsp.KindRaw && end-start == 3) {
 			marks = append(marks, lsp.Mark{Start: start, End: end, Kind: k})
 		}
 	}

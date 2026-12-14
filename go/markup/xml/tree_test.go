@@ -1,6 +1,7 @@
 package xml
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -79,6 +80,14 @@ var encTests = []encTest{
 		aAttr("alt", aText("bar")))),
 	et("<x y=\"&amp;&lt;&gt;&quot;'\"/>", aElem("x",
 		aAttr("y", aText("&<>\"'")))),
+	et("<x y=\"a&#xD;b&#xA;c&#x9;d\"/>", aElem("x",
+		aAttr("y", aText("a\rb\nc\td")))),
+
+	// Comments
+	et("<!---->", aComment("")),
+	et("<!-- hi -->", aComment(" hi ")),
+	et("<!-- a - - b -->", aComment(" a -- b ")),
+	et("<!--foo- -->", aComment("foo-")),
 }
 
 func TestTreeWriter(t *testing.T) {
@@ -114,5 +123,24 @@ func TestInvalidDoctype(t *testing.T) {
 		if err := NewTreeWriter(sb).WriteAST(ns); err == nil {
 			t.Errorf("%v: expected error, got output %q", ns, sb.String())
 		}
+	}
+}
+
+func TestEscaperWriteBytesTo(t *testing.T) {
+	var buf bytes.Buffer
+	if err := EscXMLAttr.WriteBytesTo(&buf, []byte(`&<>"`+"\t\n\r")); err != nil {
+		t.Fatal(err)
+	}
+	want := "&amp;&lt;&gt;&quot;&#x9;&#xA;&#xD;"
+	if buf.String() != want {
+		t.Fatalf("WriteBytesTo = %q, want %q", buf.String(), want)
+	}
+
+	buf.Reset()
+	if err := EscInApos.WriteBytesTo(&buf, []byte(`a'b"c`)); err != nil {
+		t.Fatal(err)
+	}
+	if buf.String() != `a&apos;b"c` {
+		t.Fatalf("EscInApos = %q, want %q", buf.String(), `a&apos;b"c`)
 	}
 }

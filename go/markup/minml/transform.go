@@ -2,6 +2,7 @@ package minml
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/dedis/matchertext/go/markup/ast"
 	"github.com/dedis/matchertext/go/markup/html"
@@ -21,16 +22,46 @@ type eTransform struct{}
 
 func (_ eTransform) Transform(ns []ast.Node) ([]ast.Node, error) {
 	for i, n := range ns {
-		if ref, ok := n.(ast.Reference); ok {
-			name := ref.Reference()
+		switch v := n.(type) {
+		case ast.Reference:
+			name := v.Reference()
 			s, ok := LookupReference(name)
 			if !ok {
 				s = "[" + name + "]"
 			}
 			ns[i] = ast.NewText(s)
+		case ast.Comment:
+			if s := v.Comment(); strings.IndexByte(s, '\\') >= 0 {
+				ns[i] = ast.NewComment(unescapeCommentMatchers(s))
+			}
 		}
 	}
 	return ns, nil
+}
+
+// unescapeCommentMatchers replaces MinML matcher escapes (\o(), \c[], ...)
+// inside a comment with the literal matcher characters they represent.
+func unescapeCommentMatchers(s string) string {
+	var b strings.Builder
+	last := 0
+	for i := 0; i+4 <= len(s); {
+		if s[i] == '\\' && IsEscape(s[i:i+4]) {
+			if b.Len() == 0 {
+				b.Grow(len(s))
+			}
+			b.WriteString(s[last:i])
+			b.WriteString(Entity[s[i:i+4]])
+			i += 4
+			last = i
+			continue
+		}
+		i++
+	}
+	if last == 0 {
+		return s
+	}
+	b.WriteString(s[last:])
+	return b.String()
 }
 
 // LookupReference returns the characters that reference name stands for,

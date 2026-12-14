@@ -162,11 +162,20 @@ func (e *TreeWriter) element(elt ast.Element) (err error) {
 	if err := e.w.WriteByte('>'); err != nil {
 		return err
 	}
+	ns := elementSpace(e.space, name)
+
+	// HTML5 tree construction strips one leading newline inside pre, textarea,
+	// and listing elements (WHATWG HTML §13.2.6.4.7), so preserve a leading
+	// newline by writing an extra one right after the start tag.
+	if ns == "" && stripsLeadingNewline(name) && startsWithNewline(content) {
+		if err := e.w.WriteByte('\n'); err != nil {
+			return err
+		}
+	}
 
 	// recursively write the element content,
 	// or the text of a raw text element, which the HTML parser does not unescape
 	space := e.space
-	ns := elementSpace(space, name)
 	e.space = childSpace(ns, name, attrs)
 	e.depth++
 	if raw := rawTextElement(name); raw != "" && ns == "" {
@@ -326,6 +335,30 @@ func tagAt(s string, i int, prefix, name string) bool {
 		strings.EqualFold(s[i+len(prefix):j], name) && strings.IndexByte("\t\n\f\r />", s[j]) >= 0
 }
 
+// stripsLeadingNewline reports whether the HTML5 parser strips a single
+// leading newline immediately after the start tag of element name.
+func stripsLeadingNewline(name string) bool {
+	return strings.EqualFold(name, "pre") ||
+		strings.EqualFold(name, "textarea") ||
+		strings.EqualFold(name, "listing")
+}
+
+// startsWithNewline reports whether the first text emitted for content starts with '\n'.
+func startsWithNewline(content []ast.Node) bool {
+	for _, n := range content {
+		switch v := n.(type) {
+		case ast.Text:
+			if v.Text() == "" {
+				continue
+			}
+			return v.Text()[0] == '\n'
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 func (e *TreeWriter) comment(s string) error {
 
 	// open the comment
@@ -333,29 +366,43 @@ func (e *TreeWriter) comment(s string) error {
 		return err
 	}
 
-	// write the content text, watching for illegal -- sequences
-	l := 0
-	for i := 0; i <= len(s)-2; {
-		if s[i] == '-' && s[i+1] == '-' {
+	// Follow WHATWG HTML §13.1.6: comments must not start with ">" or "->",
+	// must not contain "<!--", "-->", or "--!>", and must not end with "<!-".
+	if strings.HasPrefix(s, ">") || strings.HasPrefix(s, "->") {
+		if err := e.w.WriteByte(' '); err != nil {
+			return err
+		}
+	}
 
-			// Write unescaped text up through the first dash
+	l := 0
+	for i := 0; i < len(s); i++ {
+		if strings.HasPrefix(s[i:], "<!--") {
+			if _, err := e.w.WriteString(s[l : i+2]); err != nil {
+				return err
+			}
+			if err := e.w.WriteByte(' '); err != nil {
+				return err
+			}
+			l = i + 2
+			i += 3
+		} else if strings.HasPrefix(s[i:], "-->") || strings.HasPrefix(s[i:], "--!>") {
 			if _, err := e.w.WriteString(s[l : i+1]); err != nil {
 				return err
 			}
-
-			// Escape the disallowed second dash
-			if _, err := e.w.WriteString("&#45;"); err != nil {
+			if err := e.w.WriteByte(' '); err != nil {
 				return err
 			}
-
+			l = i + 1
 			i += 2
-			l = i
-		} else {
-			i++
 		}
 	}
 	if _, err := e.w.WriteString(s[l:]); err != nil {
 		return err
+	}
+	if strings.HasSuffix(s, "<!-") {
+		if err := e.w.WriteByte(' '); err != nil {
+			return err
+		}
 	}
 
 	// close the comment

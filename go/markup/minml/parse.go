@@ -779,7 +779,7 @@ func (p *Parser) handleComment() (e error) {
 	// The slice's contents will be valid only until
 	// the next time the handler invokes the parser.
 	b := p.buf.Bytes()
-	if len(b) == 0 {
+	if len(b) == 0 && p.mp.Unclosed() {
 		return nil
 	}
 	p.buf.Reset()

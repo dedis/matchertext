@@ -3,6 +3,8 @@ package minml
 import (
 	"fmt"
 	"io"
+	"sort"
+	"strings"
 
 	"github.com/dedis/matchertext/go/internal/util"
 	"github.com/dedis/matchertext/go/markup/ast"
@@ -28,8 +30,8 @@ func NewTreeWriter(w io.Writer) *TreeWriter {
 // WriteAST writes a slice of markup AST nodes to the encoder's output.
 func (e *TreeWriter) WriteAST(ns []ast.Node) (err error) {
 
-	// Pretend the entire markup is surrounded by a bracket pair.
-	e.last, e.pref = '[', false
+	// Start with a neutral non-space, non-name, non-space-sucking matcher state.
+	e.last, e.pref = '(', false
 
 	// Write the document type, which only the first node may declare
 	if kind := ast.DoctypeOf(ns); kind != "" {
@@ -94,7 +96,8 @@ func (e *TreeWriter) text(text string, raw bool, esc escaper) error {
 		return e.open("+", "[", text, "]")
 	}
 
-	// Normal text: just "escape" false elements, character references, or matcher escapes
+	// Normal text: escape false elements, character references, matcher escapes,
+	// and space-sucker sequences ('> ' after a sensitive matcher, ' <' before one).
 	escelt := (esc & escElement) != 0
 	escref := (esc & escReference) != 0
 	for i := 0; i < len(text); i++ {
@@ -104,6 +107,40 @@ func (e *TreeWriter) text(text string, raw bool, esc escaper) error {
 
 			// write the backslash as a reference so that the pair is no escape
 			if err := e.reference("#92", esc); err != nil {
+				return err
+			}
+			continue
+		}
+		if (b == '<' || b == '>') && escref && i >= 2 && i+2 < len(text) &&
+			text[i-2] == '[' && matchertext.IsOpener(text[i-1]) &&
+			matchertext.IsMatched(text[i-1], text[i+1]) && text[i+2] == ']' {
+
+			// avoid forming a symbolic matcher reference such as [[<]] or [(>)]
+			ref := "lt"
+			if b == '>' {
+				ref = "gt"
+			}
+			if err := e.reference(ref, esc); err != nil {
+				return err
+			}
+			continue
+		}
+		if b == '>' && ssMatcher(e.last) && (i+1 == len(text) ||
+			IsSpace(text[i+1]) ||
+			text[i+1] == '\\' ||
+			((text[i+1] == '[' || text[i+1] == '{') && escelt) ||
+			(text[i+1] == ']' && escref && e.pref)) {
+
+			// write '>' as a reference so it is not parsed as a post-matcher space sucker
+			if err := e.reference("gt", esc); err != nil {
+				return err
+			}
+			continue
+		}
+		if b == '<' && IsSpace(e.last) && (i+1 == len(text) || ssMatcher(text[i+1])) {
+
+			// write '<' as a reference so it is not parsed as a pre-matcher space sucker
+			if err := e.reference("lt", esc); err != nil {
 				return err
 			}
 			continue
@@ -265,8 +302,32 @@ func (e *TreeWriter) element(elt ast.Element) (err error) {
 }
 
 func (e *TreeWriter) comment(s string) error {
+	escaped, err := escapeCommentMatchers(s)
+	if err != nil {
+		return err
+	}
+	return e.open("-", "[", escaped, "]")
+}
 
-	return e.open("-", "[", s, "]")
+// escapeCommentMatchers replaces unmatched matchers in a comment with MinML
+// matcher escapes (\o(), \c[], ...) so the comment remains valid matchertext.
+func escapeCommentMatchers(s string) (string, error) {
+	offs, err := matchertext.UnmatchedOffsets(strings.NewReader(s))
+	if err != nil || len(offs) == 0 {
+		return s, err
+	}
+	sort.Sort(offs)
+	var b strings.Builder
+	b.Grow(len(s) + len(offs)*3)
+	last := 0
+	for _, off := range offs {
+		idx := int(off)
+		b.WriteString(s[last:idx])
+		b.WriteString(minmlEscaper(s[idx]))
+		last = idx + 1
+	}
+	b.WriteString(s[last:])
+	return b.String(), nil
 }
 
 // checkDoctype returns an error unless kind is a MinML document type.

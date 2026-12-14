@@ -9,16 +9,18 @@ import (
 type Escaper int
 
 const (
-	EscAmp  Escaper = 1 << iota // Escape ampersand &
-	EscLT                       // Escape left-than sign <
-	EscGT                       // Escape greater-than sign >
-	EscApos                     // Escape apostrophe '
-	EscQuot                     // Escape double quote "
+	EscAmp    Escaper = 1 << iota // Escape ampersand &
+	EscLT                         // Escape less-than sign <
+	EscGT                         // Escape greater-than sign >
+	EscApos                       // Escape apostrophe '
+	EscQuot                       // Escape double quote "
+	EscAttrWS                     // Escape attribute whitespace (\t, \n, \r) per XML 1.0 §3.3.3
 
-	EscAngle  = EscLT | EscGT      // Escape angle brackets
-	EscBasic  = EscAmp | EscAngle  // Escape basic sensitive characters
-	EscInQuot = EscBasic | EscQuot // Escape basic plus double quotes
-	EscInApos = EscBasic | EscQuot // Escape basic plus apostrophes
+	EscAngle   = EscLT | EscGT          // Escape angle brackets
+	EscBasic   = EscAmp | EscAngle      // Escape basic sensitive characters
+	EscInQuot  = EscBasic | EscQuot     // Escape basic plus double quotes
+	EscInApos  = EscBasic | EscApos     // Escape basic plus apostrophes
+	EscXMLAttr = EscInQuot | EscAttrWS  // Escape XML double-quoted attribute values
 )
 
 // Replacement text for characters to be escaped
@@ -28,6 +30,9 @@ const (
 	rsGT   = "&gt;"
 	rsApos = "&apos;"
 	rsQuot = "&quot;"
+	rsTab  = "&#x9;"
+	rsLF   = "&#xA;"
+	rsCR   = "&#xD;"
 )
 
 var (
@@ -36,6 +41,9 @@ var (
 	rbGT   = []byte("&gt;")
 	rbApos = []byte("&apos;")
 	rbQuot = []byte("&quot;")
+	rbTab  = []byte("&#x9;")
+	rbLF   = []byte("&#xA;")
+	rbCR   = []byte("&#xD;")
 )
 
 // Write an escaped version of byte slice s to writer w.
@@ -64,13 +72,25 @@ func (e Escaper) WriteBytesTo(w io.Writer, s []byte) error {
 			if e&EscQuot != 0 {
 				rb = rbQuot
 			}
+		case '\t':
+			if e&EscAttrWS != 0 {
+				rb = rbTab
+			}
+		case '\n':
+			if e&EscAttrWS != 0 {
+				rb = rbLF
+			}
+		case '\r':
+			if e&EscAttrWS != 0 {
+				rb = rbCR
+			}
 		}
 		if rb == nil {
 			continue
 		}
 
 		// Write unescaped text up to escaped character
-		if _, err := w.Write(s[l : i-1]); err != nil {
+		if _, err := w.Write(s[l:i]); err != nil {
 			return err
 		}
 
@@ -111,6 +131,18 @@ func (e Escaper) WriteStringTo(w io.StringWriter, s string) error {
 		case '"':
 			if e&EscQuot != 0 {
 				rs = rsQuot
+			}
+		case '\t':
+			if e&EscAttrWS != 0 {
+				rs = rsTab
+			}
+		case '\n':
+			if e&EscAttrWS != 0 {
+				rs = rsLF
+			}
+		case '\r':
+			if e&EscAttrWS != 0 {
+				rs = rsCR
 			}
 		}
 		if rs == "" {
