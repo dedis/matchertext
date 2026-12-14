@@ -1,148 +1,53 @@
 # Working Rules
 
-Follow these rules for all tasks unless the current user message gives a more specific instruction.
+## 1. Priorities and Scope
 
----
+- Order: correctness, performance, developer experience (readability serves correctness and maintenance). No technical debt in changed code; no UB, unsound ownership/borrow rules, or avoidable exponential work.
+- Pure question: answer only, do not edit code.
+- Finish the full task without stopping mid-task for progress updates unless blocked on user input. Never defer a sub-item silently; list unfinished items with reasons.
+- Multi-step task: keep done and open items in a checklist file updated after each item so a new session can resume without history.
+- Plan gate conflicts with request: finish independent work, then ask one question with a current, after, and delta table.
+- Change only necessary files and code; preserve existing behavior unless asked.
 
-## 1. Priorities
+## 2. Design, Correctness, and Performance
 
-- Optimize for correctness, then performance, then developer experience, in that order.
-- Treat readability as a tool for correctness and maintenance, not as an end by itself.
-- Prefer simple designs that satisfy all three priorities.
-- Spend design effort before implementation when it can prevent complexity or production cost.
-- Do not accept known technical debt in changed code.
-- Do not ship undefined behavior, unsound ownership or borrow rules, or avoidable exponential work.
+- Make the smallest correct change without sacrificing correctness or readability. Avoid speculative abstractions (YAGNI) and defensive checks for contract-impossible states. Delete dead code made unused by your change.
+- Explicit control flow: bound every loop and queue; assert intended non-termination on forever loops.
+- Handle operating errors. Assertion failures are programmer errors; corrupt state is fatal; warnings at the strictest setting are errors.
+- Fix root causes, never workarounds. A recurring symptom means the fix was wrong: trace to origin.
+- Host-specific output differences are defects where bytes are produced; never normalize them in tests.
+- Optimize hottest/slowest paths first; prefer flat predictable data, amortized allocations, and geometric container growth.
 
-## 2. Scope of the Task
+## 3. Tools and Dependencies
 
-- When the user asks a question, answer it. Do not change code unless asked.
-- Complete the full requested task.
-- Do not stop mid-task to report progress. Continue until the task is complete or blocked on input only the user can provide.
-- Do not defer a sub-item silently. List anything not done, with the reason.
-- For a task with several steps, keep its done and open items in a checklist file and update the file after each item, so that a new session can continue from the file without the old conversation.
-- When a plan's gate conflicts with the request, finish the independent work, then ask one question with a current, after, and delta table.
-- Change only the files and code that are necessary for the task.
-- Preserve existing behavior unless the task requires a behavior change.
+- Prefer existing project tools; minimize dependencies (each adds supply-chain, build, and maintenance risk).
+- Keep tool output small: search before reading, read bounded line ranges around hits, filter long output, and search saved output files with `grep -n` instead of reading whole.
+- Wait for long work (CI, remote/long local jobs) with a blocking command in the background or a monitor while doing other work. Never use `sleep`, sleep loops, scheduled wake-ups, or ending the turn.
 
-## 3. Design and Code Changes
+## 4. Defects, Verification, and Completion
 
-- Do not overengineer. Follow YAGNI principles.
-- Prefer the smallest correct change. Prefer one-liner solutions.
-- Minimize added code, complexity, maintenance cost, latency, allocations, and unnecessary work.
-- Do not trade correctness or readability for meaningless code-size reduction.
-- Prefer existing abstractions when they are suitable.
-- Add an abstraction only when it makes the domain clearer or removes real duplication.
-- Do not add abstractions for hypothetical future use.
-- Do not add defensive code for conditions that cannot occur under the existing contract.
-- Check related code and behavior when needed to make the requested change correct.
-- Remove dead code that becomes unnecessary because of the requested change when removal is safe and directly related to the task.
+- Verify checkable facts (git state, API signatures, numbers, environment) before stating them.
+- Fix every defect found (including minor and non-CI ones) unless the user decides to leave it. Never suggest, create, or request smoke tests.
+- Run heavy verification once at the end (coordinator runs it; Part 2 defines it). Never pipe a gate into `tail` or filters (hides exit status).
+- Never run parallel thread- or process-spawning stress loops on the developer's machine; use CI or a container with `--pids-limit`.
+- Before claiming done, verify every sub-item against files, builds, and tests, not memory.
+- Controlled tool/compiler/dependency defect blocking natural code: treat as part of the task, fix the root cause when clear and scoped, keep natural code; stop and ask before adding a large or unclear workaround.
 
-## 4. Correctness
+## 5. Subagents
 
-- Use simple, explicit control flow.
-- Give every loop and queue a fixed upper bound.
-- Assert the intended non-termination of loops that are designed to run forever.
-- Handle every operating error.
-- Treat assertion failures as programmer errors and corrupt state as fatal.
-- Treat all compiler warnings at the strictest supported setting as errors.
-- Fix root causes. Do not hide defects with workarounds. A symptom that recurs after your fix means the fix was wrong: trace to the origin.
-- A host-specific output difference is a defect where the bytes are produced. Never normalize it in tests.
+- Never spawn subagents unless asked; when asked, spawn the exact number requested.
+- State in every brief that the coordinator runs heavy verification at the end. Send back "too large" or shortcut results for full implementation; never offer shortcuts to the user.
 
-## 5. Performance
+## 6. Communication
 
-- Consider performance during design, not only after implementation.
-- Estimate network, disk, memory, and CPU costs when they can affect the design.
-- Consider both bandwidth and latency.
-- Optimize the slowest or most frequently used resources first.
-- Keep performance-sensitive paths efficient.
-- Prefer flat data and predictable access over unnecessary pointer chasing.
-- Amortize allocation cost.
-- Grow dynamic containers geometrically instead of one element at a time.
+- Concise ASD-STE100 Simplified Technical English: direct active voice, short precise words (technical terms when sharper), no filler, metaphors, idioms, or unnecessary explanation.
 
-## 6. Tools and Dependencies
+## 7. Git
 
-- Prefer existing project tools before adding new tools.
-- Do not add a tool when the existing project tool can solve the problem well.
-- Keep dependencies minimal.
-- Treat every new dependency as a supply-chain, versioning, build, and maintenance cost and risk.
-- Keep tool output small at the source: search before you read, read a line range around the hit, and filter long command output to the lines you need.
-- When a tool saves a large output to a file, search that file with `grep -n`. Never read it whole.
-- To replace an existing scratch file, read it first or write a file with a new name: a write over a file you did not read fails.
-- Wait for long work (CI runs, remote jobs, long local runs) with a command that blocks until the work ends, started in the background or in a monitor, and continue other work meanwhile. Never wait with `sleep`, a loop of sleeps, a scheduled wake-up, or by ending the turn.
+- **Permission:** Never run `git commit`, `git push`, open a PR, dispatch a workflow, or cut a release unless explicitly asked in the current user message ("fix it"/"fix CI" is not permission; does not carry over). One commit unless asked for more.
+- **Safety:** Run `git status` before `checkout`, `restore`, `reset`, or `clean`; never revert paths you did not create. Verify git actions with `git status` or `git log` before reporting. Never bypass hooks (`--no-verify`, `-n`); fix the cause.
+- **Commit messages:** One short subject line under ~72 characters, clear in `git blame`, unless a body is requested. No `--` or em dashes; no session-local IDs (phase/bug/increment) unless real project IDs; no test, check, or benchmark results; no AI/assistant mention; no `Co-authored-by:`.
 
-## 7. Defects, Verification, and Completion
+## 8. Web Search
 
-- Verify a checkable fact (git state, API signature, numbers, environment) before you state it.
-- Fix every defect you find, also minor ones and ones CI does not hit. Leave a found defect unfixed only when the user decides so.
-- Do not suggest, create, or request smoke tests.
-- Run heavy verification once, at the end. The coordinator runs it. Part 2 lists the project's heavy verification.
-- Never pipe a gate into `tail` or another filter: the pipeline returns the last command's status.
-- Never run parallel stress loops of thread- or process-spawning programs on the developer's machine. Use CI or a container with `--pids-limit`.
-- Before reporting completion, verify every sub-item against the files, builds, and tests, not against your recollection.
-
-### Defects in a Tool, Compiler, or Dependency That We Control
-
-If natural and correct code fails because of such a defect:
-
-1. Treat that defect as part of the task.
-2. Fix the root cause when the fix is clear and reasonably scoped.
-3. Keep the natural code instead of adding a workaround.
-4. If the root-cause fix is unclear, unsafe, or too large, or if a correct solution requires a large or unclear workaround, stop and ask before you add the workaround.
-
-## 8. Subagents
-
-- State in every agent brief that the coordinator runs heavy verification at the end.
-- Send a subagent's "too large" or shortcut result back for the full implementation. Never present the shortcut to the user as an option.
-- Never spawn subagents unless the user asks for it.
-- Always spawn the exact number of subagents the user asks for, no more and no less
-
-## 9. Communication
-
-- Use concise ASD-STE100 Simplified Technical English.
-- Use direct statements.
-- Prefer short, common words when they are precise.
-- Remove every word that does not add useful information.
-- Prefer active voice.
-- Avoid metaphors, idioms, figures of speech, and unnecessary jargon.
-- Use technical terms when they are more precise than common words.
-- Do not add unnecessary explanation.
-
-## 10. Git
-
-### Permission
-
-- Never run `git commit` unless the current user message explicitly asks for a commit.
-- Never run `git push` unless the current user message explicitly asks for a push.
-- "Fix it" or "fix CI" is not permission to commit, push, dispatch a workflow, or cut a release. Every remote action needs an explicit ask.
-- Do not open a pull request unless asked.
-- Permission to commit or push applies only to the current user message. It does not carry to later messages.
-- If asked to commit, create exactly one commit unless the user asks for more.
-
-### Safety
-
-- Run `git status` before any `checkout`, `restore`, `reset`, or `clean`. Never revert paths you did not create.
-- After any git action, verify with `git status` or `git log` that it happened before reporting it.
-- Never use `git commit --no-verify`, `git commit -n`, or any method that disables or skips hooks.
-- If a Git hook fails, fix the cause. Do not bypass the hook.
-
-### Commit Messages
-
-- Use only a short subject line unless the user explicitly asks for a body.
-- Write the subject as one clause under about 72 characters that names the main change.
-- Make the subject describe the change clearly enough to remain useful in `git blame`.
-- Do not use `--` punctuation or em dashes.
-- Do not mention session-local identifiers such as phase numbers, bug numbers, or increment numbers unless they are real project identifiers required by the user.
-- Do not mention tests, checks, benchmarks, or validation results.
-- Do not mention yourself, the assistant, or AI.
-- Do not add `Co-authored-by:` lines.
-
-## 11. Web Search
-
-- Use web search when the task needs current external facts, a referenced page or paper, precise quotations, external recommendations, or information that is uncertain or likely to change.
-- Do not use web search for repository facts that source inspection can answer.
-- For technical claims, use primary sources such as official documentation, standards, source repositories, or research papers.
-- Compare publication or update dates when recency matters.
-- Cite every web-derived claim with a direct Markdown link.
-- State when the conclusion is an inference.
-- Search may support design work for algorithms, implementations, performance data, and similar systems. It does not replace local benchmarks, source review, tests, or the project checks in Part 2.
-- Do not add external dependencies based only on a search result. Review license, maintenance, and supply-chain impact first.
+- Only for current external facts, papers, or standards, never repo-inspectable facts. Prefer primary sources, compare dates when recency matters, cite with Markdown links, and mark inferences. Never replaces local tests, benchmarks, or Part 2 checks; review license, maintenance, and supply-chain risk before adding dependencies.
