@@ -29,7 +29,7 @@ func TestXMLSpecProbes(t *testing.T) {
 		{"attr-literal-entity-brackets", `<r a="[copy] [amp] [--] [#65]"/>`},
 		{"text-literal-quotes-brackets", `<r>"[hello]" '[world]'</r>`},
 		{"attr-literal-quotes-brackets", `<r a="&quot;[hello]&quot; '[world]'"/>`},
-		{"text-literal-matcher-escape", `<r>\o() \c[] \o{}</r>`},
+		{"text-literal-matcher-escape", `<r>[(&lt;)] [[&gt;]] [{&lt;}] \o() \c[]</r>`},
 		{"text-literal-space-sucker-mid", `<r>a &lt;b&gt; c</r>`},
 		{"text-literal-plus-minus-bang", `<r>+[raw] -[cmt] ![xml]</r>`},
 		{"text-before-elem-space-lt", `<r>a &lt;<b/> &gt; c</r>`},
@@ -136,7 +136,7 @@ func TestMinMLCommentEdgeProbes(t *testing.T) {
 		{"-[a -- b]", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><r><!--a - - b--></r>", "a -- b"},
 		{"-[foo-]", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><r><!--foo- --></r>", "foo-"},
 		{"-[]", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><r><!----></r>", ""},
-		{"-[a \\o() b]", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><r><!--a ( b--></r>", "a ( b"},
+		{"-[a [(<)] b]", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><r><!--a ( b--></r>", "a ( b"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.minml, func(t *testing.T) {

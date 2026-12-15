@@ -78,20 +78,22 @@ var encTests = []encTest{
 	et("a <[lt]", aText("a"), aRef("lt")),
 	et("x{y=[a[lt]]}[]", aElem("x", aAttr("y", aText("a"), aRef("lt")))),
 
-	// Unmatched matchers and matcher escapes
-	et(`\o()`, aRef(`\o()`)),
-	et(`\o()`, aText("(")),
-	et(`f\o()x`, aText("f(x")),
-	et(`a\c[]b\o{}`, aText("a]b{")),
-	et(`\o()\c[]\c()`, aText("(]"), aText(")")),
-	et(`p[\o()]`, aElem("p", aText("("))),
-	et(`x{y=[\c()]}[]`, aElem("x", aAttr("y", aText(")")))),
-	et(`[#92]o()`, aText(`\o()`)),
-	et(`[#92]o()`, aText(`\o`), aText("()")),
-	et(`a <[#92]c <[x <]`, aText(`a\c[x]`)),
-	et(`x{y=[a[#92]c{}]}[]`, aElem("x", aAttr("y", aText(`a\c{}`)))),
-	et(`\o\o()`, aText(`\o(`)),
+	// Unmatched matchers and symbolic matcher escapes
+	et(`[(<)]`, aRef(`(<)`)),
+	et(`[(<)]`, aText("(")),
+	et(`f <[(<)]x`, aText("f(x")),
+	et(`a <[[>]]b <[{<}]`, aText("a]b{")),
+	et(`[(<)][[>]][(>)]`, aText("(]"), aText(")")),
+	et(`p[[(<)]]`, aElem("p", aText("("))),
+	et(`x{y=[[(>)]]}[]`, aElem("x", aAttr("y", aText(")")))),
+	et(`\o()`, aText(`\o()`)),
+	et(`\o()`, aText(`\o`), aText("()")),
+	et(`a\c <[x <]`, aText(`a\c[x]`)),
+	et(`x{y=[a\c{}]}[]`, aElem("x", aAttr("y", aText(`a\c{}`)))),
+	et(`\o <[(<)]`, aText(`\o(`)),
 	et(`\o <[lt]`, aText(`\o`), aRef("lt")),
+	et(`[([lt])]`, aText(`[(<)]`)),
+	et(`[[[gt]]]`, aText(`[[>]]`)),
 
 	// Space-sucker escaping ('> ' after sensitive matcher, ' <' before one, '[>]')
 	et(`p[[gt] foo]`, aElem("p", aText("> foo"))),
@@ -103,8 +105,8 @@ var encTests = []encTest{
 	// Comments (empty and unmatched matchers)
 	et(`-[]`, aComment("")),
 	et(`-[ok (1)]`, aComment("ok (1)")),
-	et(`-[Build 43363\c()]`, aComment("Build 43363)")),
-	et(`-[open \o() and \o[]]`, aComment("open ( and [")),
+	et(`-[Build 43363[(>)]]`, aComment("Build 43363)")),
+	et(`-[open [(<)] and [[<]]]`, aComment("open ( and [")),
 }
 
 func TestTreeWriter(t *testing.T) {
@@ -138,8 +140,8 @@ func TestTreeWriterRoundTrip(t *testing.T) {
 		checkRoundTripElemText(t, in)
 		// 3. Inside attribute value (exercises a=[> ... <] boundaries)
 		checkRoundTripAttrText(t, in)
-		// 4. Inside comment (exercises unmatched matchers in -[...] when no literal \o()/\c[])
-		if !strings.Contains(in, `\o`) && !strings.Contains(in, `\c`) {
+		// 4. Inside comment (exercises unmatched matchers in -[...] when no literal symbolic matcher escape)
+		if !containsSymbolicMatcherEscape(in) {
 			checkRoundTripComment(t, in)
 		}
 	}
@@ -206,6 +208,15 @@ func checkRoundTripAttrText(t *testing.T, want string) {
 	if out.String() != want {
 		t.Fatalf("attr %q written as %q reads back as %q", want, sb.String(), out.String())
 	}
+}
+
+func containsSymbolicMatcherEscape(s string) bool {
+	for i := 0; i+5 <= len(s); i++ {
+		if s[i] == '[' && isSymbolicMatcherEscape(s[i:i+5]) {
+			return true
+		}
+	}
+	return false
 }
 
 func checkRoundTripComment(t *testing.T, want string) {

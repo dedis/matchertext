@@ -31,7 +31,7 @@ func (_ eTransform) Transform(ns []ast.Node) ([]ast.Node, error) {
 			}
 			ns[i] = ast.NewText(s)
 		case ast.Comment:
-			if s := v.Comment(); strings.IndexByte(s, '\\') >= 0 {
+			if s := v.Comment(); strings.IndexByte(s, '[') >= 0 {
 				ns[i] = ast.NewComment(unescapeCommentMatchers(s))
 			}
 		}
@@ -39,19 +39,20 @@ func (_ eTransform) Transform(ns []ast.Node) ([]ast.Node, error) {
 	return ns, nil
 }
 
-// unescapeCommentMatchers replaces MinML matcher escapes (\o(), \c[], ...)
-// inside a comment with the literal matcher characters they represent.
+// unescapeCommentMatchers replaces MinML symbolic matcher escapes
+// ([(<)], [(>)], [[<]], [[>]], [{<}], [{>}]) inside a comment
+// with the literal matcher characters they represent.
 func unescapeCommentMatchers(s string) string {
 	var b strings.Builder
 	last := 0
-	for i := 0; i+4 <= len(s); {
-		if s[i] == '\\' && IsEscape(s[i:i+4]) {
+	for i := 0; i+5 <= len(s); {
+		if s[i] == '[' && isSymbolicMatcherEscape(s[i:i+5]) {
 			if b.Len() == 0 {
 				b.Grow(len(s))
 			}
 			b.WriteString(s[last:i])
-			b.WriteString(Entity[s[i:i+4]])
-			i += 4
+			b.WriteString(Entity[s[i+1:i+4]])
+			i += 5
 			last = i
 			continue
 		}
@@ -140,23 +141,23 @@ func (_ qTransform) Transform(ns []ast.Node) ([]ast.Node, error) {
 
 // MatcherTransformer is an optional ast.Transformer
 // that converts unmatched matchers in literal text
-// into MinML matcher escapes such as \o() and \c[].
+// into MinML symbolic matcher escapes such as [(<)] and [[>]].
 var MatcherTransformer = &ast.MatcherTransformer{Escaper: minmlEscaper}
 
 func minmlEscaper(b byte) string {
 	switch b {
 	case '(':
-		return `\o()`
+		return "(<)"
 	case ')':
-		return `\c()`
+		return "(>)"
 	case '[':
-		return `\o[]`
+		return "[<]"
 	case ']':
-		return `\c[]`
+		return "[>]"
 	case '{':
-		return `\o{}`
+		return "{<}"
 	case '}':
-		return `\c{}`
+		return "{>}"
 	default:
 		panic("Escaper argument must be a matcher")
 	}

@@ -74,10 +74,12 @@ func isReference(b []byte) bool {
 	return true
 }
 
-// IsEscape reports whether s is a matcher escape: \o or \c and an empty matcher pair,
-// which stands for the opener or the closer of the pair, such as \o() for '('.
-func IsEscape(s string) bool {
-	return len(s) == 4 && s[0] == '\\' && (s[1] == 'o' || s[1] == 'c') && matchertext.IsMatched(s[2], s[3])
+// isSymbolicMatcherEscape reports whether s is a 5-byte symbolic matcher escape:
+// [(<)], [(>)], [[<]], [[>]], [{<}], or [{>}].
+func isSymbolicMatcherEscape(s string) bool {
+	return len(s) == 5 && s[0] == '[' && s[4] == ']' &&
+		(s[2] == '<' || s[2] == '>') &&
+		matchertext.IsMatched(s[1], s[3])
 }
 
 // Returns true if b is a valid whitespace character in MinML

@@ -14,7 +14,7 @@ import (
 // TreeWriter writes a markup AST to an output stream in MinML syntax.
 //
 // Literal matchers that do not match within the same markup sequence
-// are written as matcher escapes such as \o() and \c[].
+// are written as symbolic matcher escapes such as [(<)] and [[>]].
 type TreeWriter struct {
 	bw util.AtomWriter // output stream to write to
 
@@ -96,21 +96,12 @@ func (e *TreeWriter) text(text string, raw bool, esc escaper) error {
 		return e.open("+", "[", text, "]")
 	}
 
-	// Normal text: escape false elements, character references, matcher escapes,
-	// and space-sucker sequences ('> ' after a sensitive matcher, ' <' before one).
+	// Normal text: escape false elements, character references, symbolic matcher
+	// escapes, and space-sucker sequences ('> ' after a sensitive matcher, ' <' before one).
 	escelt := (esc & escElement) != 0
 	escref := (esc & escReference) != 0
 	for i := 0; i < len(text); i++ {
 		b := text[i]
-		if b == '\\' && i+2 < len(text) && (text[i+1] == 'o' || text[i+1] == 'c') &&
-			matchertext.IsOpener(text[i+2]) {
-
-			// write the backslash as a reference so that the pair is no escape
-			if err := e.reference("#92", esc); err != nil {
-				return err
-			}
-			continue
-		}
 		if (b == '<' || b == '>') && escref && i >= 2 && i+2 < len(text) &&
 			text[i-2] == '[' && matchertext.IsOpener(text[i-1]) &&
 			matchertext.IsMatched(text[i-1], text[i+1]) && text[i+2] == ']' {
@@ -127,7 +118,6 @@ func (e *TreeWriter) text(text string, raw bool, esc escaper) error {
 		}
 		if b == '>' && ssMatcher(e.last) && (i+1 == len(text) ||
 			IsSpace(text[i+1]) ||
-			text[i+1] == '\\' ||
 			((text[i+1] == '[' || text[i+1] == '{') && escelt) ||
 			(text[i+1] == ']' && escref && e.pref)) {
 
@@ -195,12 +185,8 @@ func (e *TreeWriter) writeByte(b byte) error {
 	return e.bw.WriteByte(b)
 }
 
-// Write a character reference or a matcher escape
+// Write a character reference
 func (e *TreeWriter) reference(name string, esc escaper) error {
-	if IsEscape(name) {
-		return e.strings(name)
-	}
-
 	// XXX verify that name is a valid MinML reference name?
 
 	// separate the bracket from prior text that would be an element name
@@ -213,7 +199,7 @@ func (e *TreeWriter) reference(name string, esc escaper) error {
 
 // textRun joins the text of the plain Text nodes at the start of ns
 // and returns the number of those nodes,
-// so that text sees each \o or \c together with the byte after it.
+// so that text sees adjacent boundary bytes (such as symbolic escapes or space suckers) together.
 func textRun(ns []ast.Node) (string, int) {
 	s := ns[0].(ast.Text).Text()
 	k := 1
@@ -310,7 +296,8 @@ func (e *TreeWriter) comment(s string) error {
 }
 
 // escapeCommentMatchers replaces unmatched matchers in a comment with MinML
-// matcher escapes (\o(), \c[], ...) so the comment remains valid matchertext.
+// symbolic matcher escapes ([(<)], [(>)], [[<]], [[>]], [{<}], [{>}])
+// so the comment remains valid matchertext.
 func escapeCommentMatchers(s string) (string, error) {
 	offs, err := matchertext.UnmatchedOffsets(strings.NewReader(s))
 	if err != nil || len(offs) == 0 {
@@ -318,12 +305,14 @@ func escapeCommentMatchers(s string) (string, error) {
 	}
 	sort.Sort(offs)
 	var b strings.Builder
-	b.Grow(len(s) + len(offs)*3)
+	b.Grow(len(s) + len(offs)*4)
 	last := 0
 	for _, off := range offs {
 		idx := int(off)
 		b.WriteString(s[last:idx])
+		b.WriteByte('[')
 		b.WriteString(minmlEscaper(s[idx]))
+		b.WriteByte(']')
 		last = idx + 1
 	}
 	b.WriteString(s[last:])

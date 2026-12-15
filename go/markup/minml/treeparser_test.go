@@ -77,25 +77,20 @@ var decodeTests = []testCase{
 	tc("[#x@]", aRef("#x@")),
 	tc("[#xg]", aRef("#xg")),
 
-	// Matcher escapes
-	tc(`\o()`, aRef(`\o()`)),
-	tc(`\c()\o[]\c[]\o{}\c{}`, aRef(`\c()`), aRef(`\o[]`), aRef(`\c[]`), aRef(`\o{}`), aRef(`\c{}`)),
-	tc(`f\o()x`, aText("f"), aRef(`\o()`), aText("x")),
-	tc(`a\o[]b`, aText("a"), aRef(`\o[]`), aText("b")),
-	tc(`\\o()`, aText(`\`), aRef(`\o()`)),
-	tc(`[\o()]`, aText("["), aRef(`\o()`), aText("]")),
-	tc(`p[\c{}]`, aElem("p", aRef(`\c{}`))),
-	tc(`p[]> \o()> x`, aElem("p"), aRef(`\o()`), aText("> x")),
-	tc(`p{a=\o()}[]`, aElem("p", aAttr("a", aRef(`\o()`)))),
-	tc(`p{a=x\c{}y}[]`, aElem("p", aAttr("a", aText("x"), aRef(`\c{}`), aText("y")))),
-	tc(`p{a=[x\c[]]}[]`, aElem("p", aAttr("a", aText("x"), aRef(`\c[]`)))),
-	tc(`\ox() \o <() \c`, aText(`\ox() \o <() \c`)),
-	tc(`+[\o()]`, aRawText(`\o()`)),
-	tc(`-[\c(]`),  // error: unmatched opener in a comment
-	tc(`\o(x)`),   // error: escape pair not empty
-	tc(`\c[p[]]`), // error: escape pair not empty
-	tc(`\o(]`),    // error: mismatched matchers
-	tc(`\o(`),     // error: unmatched opener
+	// Symbolic matcher escapes (and \o/\c are ordinary text, not escapes)
+	tc(`[(<)]`, aRef(`(<)`)),
+	tc(`[(>)][[<]][[>]][{<}][{>}]`, aRef(`(>)`), aRef(`[<]`), aRef(`[>]`), aRef(`{<}`), aRef(`{>}`)),
+	tc(`f <[(<)]x`, aText("f"), aRef(`(<)`), aText("x")),
+	tc(`a <[[<]]b`, aText("a"), aRef(`[<]`), aText("b")),
+	tc(`[[(<)]]`, aText("["), aRef(`(<)`), aText("]")),
+	tc(`p[[{>}]]`, aElem("p", aRef(`{>}`))),
+	tc(`p[]> [(<)]> x`, aElem("p"), aRef(`(<)`), aText("x")),
+	tc(`p{a=[[(<)]]}[]`, aElem("p", aAttr("a", aRef(`(<)`)))),
+	tc(`p{a=x[{>}]y}[]`, aElem("p", aAttr("a", aText("x"), aRef(`{>}`), aText("y")))),
+	tc(`p{a=[x[[>]]]}[]`, aElem("p", aAttr("a", aText("x"), aRef(`[>]`)))),
+	tc(`\o() \c()`, aText(`\o() \c()`)),
+	tc(`+[[(<)]]`, aRawText(`[(<)]`)),
+	tc(`-[\c(]`), // error: unmatched opener in a comment
 
 	// Elements
 	tc("p[]", aElem("p")),

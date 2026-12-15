@@ -3,21 +3,13 @@ package minml
 // This map contains MinML symbolic character reference extensions.
 var Entity = map[string]string{
 
-	// Matchertext convenience escapes
+	// Matchertext symbolic escapes
 	"(<)": "(",
 	"(>)": ")",
 	"[<]": "[",
 	"[>]": "]",
 	"{<}": "{",
 	"{>}": "}",
-
-	// Matcher escapes
-	`\o()`: "(",
-	`\c()`: ")",
-	`\o[]`: "[",
-	`\c[]`: "]",
-	`\o{}`: "{",
-	`\c{}`: "}",
 
 	// Punctuation
 	//	"-":	"\u00AD",	// soft hyphen?
