@@ -1,5 +1,12 @@
 # Working Rules
 
+- [Part 1](#part-1-general-rules) applies to every project (copy unchanged to reuse).
+- [Part 2](#part-2-project-rules-matchertext-and-minml) adds Matchertext and MinML rules and overrides Part 1 where more specific. Current user message overrides both.
+
+---
+
+# Part 1: General Rules
+
 ## 1. Priorities and Scope
 
 - Order: correctness, performance, developer experience (readability serves correctness and maintenance). No technical debt in changed code; no UB, unsound ownership/borrow rules, or avoidable exponential work.
@@ -51,3 +58,39 @@
 ## 8. Web Search
 
 - Only for current external facts, papers, or standards, never repo-inspectable facts. Prefer primary sources, compare dates when recency matters, cite with Markdown links, and mark inferences. Never replaces local tests, benchmarks, or Part 2 checks; review license, maintenance, and supply-chain risk before adding dependencies.
+
+---
+
+# Part 2: Project Rules (Matchertext and MinML)
+
+## 1. Layout
+
+- `go/`: `matchertext` (scanner/oracle), `markup/{ast,minml,html,xml,markdown,roundtrip}`, `markup/minml/{lsp,cmd}`, `wasm`, `toolchain`.
+- `dev/`: `tree-sitter`, `vscode/minml-preview`, `neovim`, `emacs`, `sublime`, `zed`, `helix`, `jetbrains`.
+- `lean/`: Lean 4 proofs (`core`, `always_embeddable`, `embed_boundary`, `to_matchertext`).
+- `LLVM/`: Clang + tree-sitter C++ analyzer (`extern/Serde`, tree-sitter submodules).
+- `doc/`: Matchertext paper. `injection-research/`: CVE pipeline, corpus, `sqlite/` + `parse5/` forks, S&P paper (`doc/`).
+- Specs: [test/specs.m](test/specs.m), [PLUGINS.md](PLUGINS.md), [TODO.md](TODO.md), [PROJECTS.md](PROJECTS.md).
+
+## 2. Invariants
+
+1. **Input balance:** ASCII `()`, `[]`, `{}` must balance; reject non-matchertext at boundary (no permissive fallback or unbalanced inner input).
+2. **MinML escapes:** symbolic (`[(<)]`, `[(>)]`, `[[<]]`, `[[>]]`, `[{<}]`, `[{>}]`), not `\o`/`\c`.
+3. **Parity:** `go/markup/minml`, `lsp`, `dev/tree-sitter` must accept identical docs and ranges; syntax/parser edits require updating `dev/tree-sitter/{grammar.js,src/scanner.c}`, `make gen-parser` (commit `src/`), `make test-grammar`.
+4. **Oracle:** keep `injection-research/{sqlite,parse5}` independent of `go/matchertext`; verify via `go test ./test/matchertext/`.
+5. **Round-trip:** `go/markup/{html,xml,markdown,minml}` must pass `go/markup/roundtrip` without normalizing defects.
+
+
+## 3. Build and Verification
+
+Run `[heavy]` checks once at end, scoped to changed areas.
+
+- **Go/MinML (root):** `go test ./go/...` `[heavy]`; `make` targets: `build`, `build-lsp`, `build-wasm`, `test-grammar` `[heavy]`, `vscode-live-preview`, `{neovim,emacs,sublime,jetbrains}-plugin`, `zed-extension`.
+- **Lean (`lean/`):** `lake exe cache get`; `lake build` `[heavy]`.
+- **LLVM (`LLVM/`):** `make build`, `make test` `[heavy]`, `make train` (only on `Language` enum/training changes). Validate classifier on diverse multi-org samples, not one C-heavy org. `tar` `LLVM/result/` before remote transfers (`macmini`); omit per-repo `languages/`.
+- **Injection (`injection-research/`):** `go test ./test/matchertext/`; `python3 -m unittest discover -s test`. `sqlite/`: `make matchertext` only (never `make no-matchertext`; `#ifdef SQLITE_ENABLE_MATCHERTEXT`). Paper data `[heavy]`: run `pipeline/perf.py` + `pipeline/compat.py` before `run_all.py`/`latex.py`; use `--skip-fetch` when raw inputs exist (never `--refresh` for reproductions). Never execute/build `data/raw/` PoCs.
+
+## 4. Papers, Audits, Style
+
+- **Build:** `make` / `make split` (`doc/`), `make` (`injection-research/doc/`); never raw `latexmk`/`pdflatex`.
+- **Numbers/facts:** update metrics only via generators + `generated/*.tex`; verify every added claim in text, code, pipeline, or data (never infer).
